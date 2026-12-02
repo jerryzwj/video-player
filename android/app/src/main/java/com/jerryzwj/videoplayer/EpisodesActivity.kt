@@ -3,6 +3,7 @@ package com.jerryzwj.videoplayer
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -10,7 +11,9 @@ import android.os.SystemClock
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
+import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -18,6 +21,7 @@ import android.widget.TextView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -95,7 +99,18 @@ class EpisodesActivity : Activity() {
     private lateinit var fullTimeBar: DefaultTimeBar
     private lateinit var fullTvTime: TextView
     private lateinit var fullBtnExit: TextView
+    private lateinit var fullHud: TextView
     private var isFullscreen = false
+
+    // —— 全屏手势：长按 3 倍速、左右滑动快退快进 ——
+    private var touchX0 = 0f
+    private var touchY0 = 0f
+    private var touchBase = 0L
+    private var dragging = false
+    private var boosting = false
+    private var seekPreview = 0L
+    private var longPressRun: Runnable? = null
+    private var hudRun: Runnable? = null
 
     /** 当前内嵌播放的集索引，-1 表示没在播 */
     private var curPlayIdx = -1
@@ -105,6 +120,10 @@ class EpisodesActivity : Activity() {
     private var wasPlaying = false
     private var scrubbing2 = false
     private var lastSaveAt = 0L
+
+    /** 控制条自动隐藏：内嵌与全屏各一套定时 */
+    private var inlineHide: Runnable? = null
+    private var fullHide: Runnable? = null
 
     private val ui = Handler(Looper.getMainLooper())
 
@@ -125,7 +144,9 @@ class EpisodesActivity : Activity() {
         super.onCreate(savedInstanceState)
         applyOrientation()
         applyImmersive()
-        setContentView(R.layout.activity_episodes)
+        setContentView(
+            if (UiMode.isPhoneNow(this)) R.layout.activity_episodes else R.layout.activity_episodes_tv
+        )
 
         val svRoot = findViewById<androidx.core.widget.NestedScrollView>(R.id.svRoot)
         val layContent = findViewById<LinearLayout>(R.id.layContent)
@@ -134,8 +155,8 @@ class EpisodesActivity : Activity() {
             val h = dp(14)
             layContent.setPadding(h, 0, h, 0)
         }
-        // 进页先回到顶部播放器，别让选集网格把页面顶下去
-        svRoot.post { svRoot.scrollTo(0, 0) }
+        // 进页先回到顶部播放器，别让选集网格把页面顶下去（TV 分栏布局没有滚动容器）
+        svRoot?.post { svRoot.scrollTo(0, 0) }
 
         tvTitle = findViewById(R.id.tvTitle)
         tvTip = findViewById(R.id.tvTip)
@@ -168,13 +189,13 @@ class EpisodesActivity : Activity() {
         fallbackUrl = intent.getStringExtra("url").orEmpty()
         tvTitle.text = title
 
-        // TV 横屏空间大，封面和标题都放大；手机上收窄，字号小一点好放两行
+        // TV 横屏分栏左栏较窄，封面与标题按大屏分栏尺寸；手机上收窄，字号小一点好放两行
         if (UiMode.isPhoneNow(this)) {
             ivCover.layoutParams = ivCover.layoutParams.apply { width = dp(82); height = dp(112) }
             tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
         } else {
-            ivCover.layoutParams = ivCover.layoutParams.apply { width = dp(130); height = dp(176) }
-            tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
+            ivCover.layoutParams = ivCover.layoutParams.apply { width = dp(96); height = dp(132) }
+            tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
         }
         if (pic.isNotEmpty()) {
             // 封面走同一套内存 + 磁盘缓存，回来不再重新下载
@@ -194,6 +215,11 @@ class EpisodesActivity : Activity() {
         }
         btnFav.nextFocusDownId = R.id.rvEpisodes
         rvEpisodes.nextFocusUpId = R.id.btnFav
+        if (!UiMode.isPhoneNow(this)) {
+            // TV 分栏：左右方向在左栏操作按钮与右栏选集网格之间切换
+            btnFav.nextFocusRightId = R.id.rvEpisodes
+            rvEpisodes.nextFocusLeftId = R.id.btnFav
+        }
 
         btnQueue.setOnClickListener { openQueue() }
 
@@ -208,15 +234,17 @@ class EpisodesActivity : Activity() {
         tvTime2 = findViewById(R.id.tvTime2)
 
         playerView.setUseController(false)
+        playerView.setOnClickListener { toggleInlineCtl() }
         timeBar2.setKeyTimeIncrement(10_000L)
         timeBar2.addListener(object : TimeBar.OnScrubListener {
-            override fun onScrubStart(timeBar: TimeBar, position: Long) { scrubbing2 = true }
+            override fun onScrubStart(timeBar: TimeBar, position: Long) { scrubbing2 = true; showInlineCtl(false) }
             override fun onScrubMove(timeBar: TimeBar, position: Long) {
                 tvTime2.text = fmt(position) + "/" + fmt(player?.duration ?: 0)
             }
             override fun onScrubStop(timeBar: TimeBar, position: Long, canceled: Boolean) {
                 scrubbing2 = false
                 if (!canceled) player?.seekTo(position)
+                showInlineCtl()
             }
         })
 
@@ -241,13 +269,14 @@ class EpisodesActivity : Activity() {
         fullPlayerView.setUseController(false)
         fullTimeBar.setKeyTimeIncrement(10_000L)
         fullTimeBar.addListener(object : TimeBar.OnScrubListener {
-            override fun onScrubStart(timeBar: TimeBar, position: Long) { scrubbing2 = true }
+            override fun onScrubStart(timeBar: TimeBar, position: Long) { scrubbing2 = true; showFullCtl(false) }
             override fun onScrubMove(timeBar: TimeBar, position: Long) {
                 fullTvTime.text = fmt(position) + "/" + fmt(player?.duration ?: 0)
             }
             override fun onScrubStop(timeBar: TimeBar, position: Long, canceled: Boolean) {
                 scrubbing2 = false
                 if (!canceled) player?.seekTo(position)
+                showFullCtl()
             }
         })
 
@@ -256,7 +285,8 @@ class EpisodesActivity : Activity() {
             if (p.isPlaying) p.pause() else p.play()
         }
         fullBtnExit.setOnClickListener { exitFullscreen() }
-        fullPlayerView.setOnClickListener { fullLayCtl.visibility = if (fullLayCtl.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
+        fullHud = findViewById(R.id.fullHud)
+        fullPlayerView.setOnTouchListener { _, ev -> onFullTouch(ev) }
 
         // 播放器按 16:9 折算高度，避免竖屏被压扁
         findViewById<View>(R.id.playerBox).post {
@@ -266,6 +296,11 @@ class EpisodesActivity : Activity() {
         }
 
         buildPlayer()
+
+        // TV 遥控器进页焦点直接落在选集网格，左右键可回到左栏操作按钮
+        if (!UiMode.isPhoneNow(this)) {
+            rvEpisodes.post { if (!isFinishing) rvEpisodes.requestFocus() }
+        }
 
         // 选集快、简介慢：缓存命中就先铺选集，简介照旧后台补一次，不影响点播
         val cached = DetailCache.get(ids)
@@ -285,6 +320,117 @@ class EpisodesActivity : Activity() {
             }
             runOnUiThread { if (!isFinishing) onDetail(r) }
         }.start()
+    }
+
+    // —— 控制条显隐：播放后自动隐藏，点画面唤出；暂停时常驻 ——
+
+    private fun showInlineCtl(autoHide: Boolean = true) {
+        layCtl2.visibility = View.VISIBLE
+        inlineHide?.let { ui.removeCallbacks(it) }
+        if (autoHide && player?.isPlaying == true) {
+            inlineHide = Runnable { if (!isFinishing) layCtl2.visibility = View.GONE }
+            ui.postDelayed(inlineHide!!, 3500L)
+        }
+    }
+
+    private fun toggleInlineCtl() {
+        if (layCtl2.visibility == View.VISIBLE) {
+            layCtl2.visibility = View.GONE
+            inlineHide?.let { ui.removeCallbacks(it) }
+        } else showInlineCtl()
+    }
+
+    private fun showFullCtl(autoHide: Boolean = true) {
+        fullLayCtl.visibility = View.VISIBLE
+        fullHide?.let { ui.removeCallbacks(it) }
+        if (autoHide && player?.isPlaying == true) {
+            fullHide = Runnable { if (!isFinishing) fullLayCtl.visibility = View.GONE }
+            ui.postDelayed(fullHide!!, 3500L)
+        }
+    }
+
+    private fun toggleFullCtl() {
+        if (fullLayCtl.visibility == View.VISIBLE) {
+            fullLayCtl.visibility = View.GONE
+            fullHide?.let { ui.removeCallbacks(it) }
+        } else showFullCtl()
+    }
+
+    /** 全屏手势：长按 0.5s 三倍速；左右滑动快退快进；轻点切换控制条 */
+    private fun onFullTouch(ev: MotionEvent): Boolean {
+        val p = player
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                if (p == null) return false
+                touchX0 = ev.x
+                touchY0 = ev.y
+                touchBase = p.currentPosition
+                dragging = false
+                val r = Runnable {
+                    if (!isFinishing && !isDestroyed && !dragging && !boosting && p.isPlaying) {
+                        boosting = true
+                        p.setPlaybackSpeed(SPEED_BOOST)
+                        showFullHud("3 倍速播放中 · 松手恢复")
+                    }
+                }
+                longPressRun = r
+                ui.postDelayed(r, 500)
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                if (p == null) return false
+                val dx = ev.x - touchX0
+                val dy = ev.y - touchY0
+                if (Math.abs(dx) > dp(20) && Math.abs(dx) > Math.abs(dy) * 1.5f) {
+                    longPressRun?.let { ui.removeCallbacks(it) }
+                    longPressRun = null
+                    if (boosting) {
+                        boosting = false
+                        p.setPlaybackSpeed(1f)
+                    }
+                    dragging = true
+                    val dur = if (p.duration > 0) p.duration else 0L
+                    val w = fullPlayerView.width.takeIf { it > 0 } ?: 1
+                    val shift = (dx / w) * SPAN_MS
+                    val upTo = if (dur > 0) dur else Long.MAX_VALUE
+                    seekPreview = (touchBase + shift.toLong()).coerceIn(0L, upTo)
+                    val arrow = if (shift >= 0) "快进 " else "快退 "
+                    showFullHud(arrow + fmt(Math.abs(shift.toLong())) + "  →  " + fmt(seekPreview), autoHide = false)
+                }
+            }
+
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                longPressRun?.let { ui.removeCallbacks(it) }
+                longPressRun = null
+                if (p != null) {
+                    if (boosting) {
+                        boosting = false
+                        p.setPlaybackSpeed(1f)
+                        showFullHud("已恢复 1 倍速")
+                    } else if (dragging) {
+                        p.seekTo(seekPreview)
+                        showFullHud("已跳到 " + fmt(seekPreview))
+                        refreshCtl2()
+                    } else if (ev.actionMasked == MotionEvent.ACTION_UP) {
+                        toggleFullCtl()
+                    }
+                }
+                dragging = false
+            }
+        }
+        return true
+    }
+
+    /** 手势浮动提示，autoHide=false 时由后续手势覆盖或松手时收起 */
+    private fun showFullHud(msg: String, autoHide: Boolean = true) {
+        hudRun?.let { ui.removeCallbacks(it) }
+        fullHud.text = msg
+        fullHud.visibility = View.VISIBLE
+        if (autoHide) {
+            val r = Runnable { if (!isFinishing && !isDestroyed) fullHud.visibility = View.GONE }
+            hudRun = r
+            ui.postDelayed(r, 1400)
+        }
     }
 
     // —— 内嵌播放器：构建 / 刷新 / 存进度 ——
@@ -338,7 +484,26 @@ class EpisodesActivity : Activity() {
                 }
             }
 
-            override fun onIsPlayingChanged(isPlaying: Boolean) = refreshCtl2()
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (videoSize.width <= 0 || videoSize.height <= 0) return
+                // 只在全屏时按视频方向转屏；内嵌详情页保持原方向，不打乱滚动布局
+                if (!isFullscreen || !UiMode.isPhoneNow(this@EpisodesActivity)) return
+                val portrait = videoSize.height > videoSize.width
+                requestedOrientation = if (portrait) {
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                } else {
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                }
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                refreshCtl2()
+                if (isPlaying) {
+                    if (isFullscreen) showFullCtl() else showInlineCtl()
+                } else {
+                    if (isFullscreen) showFullCtl(autoHide = false) else showInlineCtl(autoHide = false)
+                }
+            }
         })
     }
 
@@ -365,6 +530,19 @@ class EpisodesActivity : Activity() {
         val playText = if (p.isPlaying) "暂停" else "播放"
         btnPlay2.text = playText
         fullBtnPlay.text = playText
+        syncKeepAwake()
+    }
+
+    /** 播放中（含缓冲）保持常亮，暂停 / 播完 / 退出就交回系统息屏 */
+    private fun syncKeepAwake() {
+        val p = player
+        val on = p != null && p.playWhenReady && p.playbackState != Player.STATE_IDLE &&
+            p.playbackState != Player.STATE_ENDED
+        if (on) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
     }
 
     private fun saveProgress2() {
@@ -414,6 +592,9 @@ class EpisodesActivity : Activity() {
     override fun onPause() {
         super.onPause()
         saveProgress2()
+        boosting = false
+        player?.setPlaybackSpeed(1f)
+        longPressRun?.let { ui.removeCallbacks(it) }
         ui.removeCallbacks(tick2)
     }
 
@@ -426,8 +607,13 @@ class EpisodesActivity : Activity() {
     override fun onDestroy() {
         super.onDestroy()
         ui.removeCallbacks(tick2)
+        inlineHide?.let { ui.removeCallbacks(it) }
+        fullHide?.let { ui.removeCallbacks(it) }
+        longPressRun?.let { ui.removeCallbacks(it) }
+        hudRun?.let { ui.removeCallbacks(it) }
         fullPlayerView.player = null
         playerView.player = null
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         player?.release()
         player = null
     }
@@ -470,7 +656,8 @@ class EpisodesActivity : Activity() {
             // 手机竖屏一屏 4~5 颗，每颗 70dp 上下，手指点得准
             return if (w >= 600) 5 else 4
         }
-        return ((w - 64) / 132).coerceIn(4, 8)
+        // TV 右栏只占约一半宽度，3 列便于遥控器上下左右选片
+        return 3
     }
 
     private fun onDetail(r: Result<Api.DetailResult>) {
@@ -587,9 +774,9 @@ class EpisodesActivity : Activity() {
         playerView.player = null
         fullPlayerView.player = p
         fullOverlay.visibility = View.VISIBLE
-        fullLayCtl.visibility = View.VISIBLE
         isFullscreen = true
         applyImmersive(force = true)
+        showFullCtl()
         if (!UiMode.isPhoneNow(this)) fullBtnPlay.requestFocus()
         refreshCtl2()
     }
@@ -601,7 +788,15 @@ class EpisodesActivity : Activity() {
         if (p != null) playerView.player = p
         fullOverlay.visibility = View.GONE
         isFullscreen = false
+        fullHide?.let { ui.removeCallbacks(it) }
+        longPressRun?.let { ui.removeCallbacks(it) }
+        if (boosting) {
+            boosting = false
+            p?.setPlaybackSpeed(1f)
+        }
+        applyOrientation()
         applyImmersive()
+        showInlineCtl()
     }
 
     /** 分享当前集：系统转发标题 + 直链 */
@@ -684,5 +879,9 @@ class EpisodesActivity : Activity() {
 
     companion object {
         private const val REQ_DIR = 21
+        /** 长按加速倍数 */
+        private const val SPEED_BOOST = 3f
+        /** 横向滑过整屏宽对应的时长：90 秒 */
+        private const val SPAN_MS = 90_000f
     }
 }

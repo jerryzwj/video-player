@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
@@ -20,6 +21,10 @@ class SettingsActivity : Activity() {
     private lateinit var store: TvStore
     private lateinit var layItems: LinearLayout
     private lateinit var tvTip: TextView
+
+    /** 版本行连点计数：1.5 秒内点满 5 次触发远程源批量导入 */
+    private var versionClicks = 0
+    private var versionLastAt = 0L
 
     private val changes = Intent()
 
@@ -49,7 +54,7 @@ class SettingsActivity : Activity() {
         addRow("下载保存目录　" + (if (dir.isEmpty()) "未选择" else dir)) { pickDir() }
         addRow("检查更新　" + name) { UpdateFlow.check(this, manual = true) { msg -> tip(msg) } }
         addRow("项目主页　github.com/jerryzwj/video-player") { openRepo() }
-        addRow("当前版本　" + name + "（" + code + "）") { tip("版本 " + name + "（" + code + "）") }
+        addRow("当前版本　" + name + "（" + code + "）") { onVersionTap() }
         layItems.post { layItems.getChildAt(0)?.requestFocus() }
     }
 
@@ -115,6 +120,67 @@ class SettingsActivity : Activity() {
         )
     }
 
+    /** 版本行隐藏入口：1.5 秒内连点 5 次，拉取远程清单批量导入本机 */
+    private fun onVersionTap() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - versionLastAt > 1500L) versionClicks = 0
+        versionLastAt = now
+        versionClicks++
+        if (versionClicks >= 5) {
+            versionClicks = 0
+            importRemoteSources()
+        }
+    }
+
+    /**
+     * 下载远程源清单并入本地：只导当前快照，不记订阅地址。
+     * 去重口径：地址相同跳过；名称相同但地址不同也跳过，保留本地已有源
+     * （本地可能被改过名、测过速，远程批量不覆盖）。
+     */
+    private fun importRemoteSources() {
+        val holder = Dialogs.progress(this, "导入远程源清单…", "取消") {
+            // 取消只关弹窗，线程仍跑完
+        }
+        Thread {
+            val parsed = try {
+                Api.parseSources(Net.text(REMOTE_SOURCE_URL))
+            } catch (e: Exception) {
+                emptyList()
+            }
+            runOnUiThread {
+                holder.dlg.dismiss()
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (parsed.isEmpty()) {
+                    tip("远程清单没解析出可用源：链接不通或格式不对")
+                    return@runOnUiThread
+                }
+                val list = store.sources.toMutableList()
+                val existUrl = list.map { it.url }.toMutableSet()
+                val existName = list.map { it.name }.toMutableSet()
+                var dupUrl = 0
+                var dupName = 0
+                for (s in parsed) {
+                    when {
+                        existUrl.contains(s.url) -> dupUrl++
+                        existName.contains(s.name) -> dupName++
+                        else -> {
+                            existUrl.add(s.url)
+                            existName.add(s.name)
+                            list.add(s)
+                        }
+                    }
+                }
+                store.sources = list
+                render()
+                val added = parsed.size - dupUrl - dupName
+                val sb = StringBuilder("已导入 $added 条远程源")
+                if (dupUrl > 0) sb.append("；跳过地址重复 $dupUrl 条")
+                if (dupName > 0) sb.append("；同名保留本地 $dupName 条")
+                tip(sb.toString())
+            }
+        }.start()
+    }
+
     private fun pickDir() {
         val i = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -156,5 +222,8 @@ class SettingsActivity : Activity() {
 
         /** 公开仓库地址：版本更新、源码都在这里 */
         const val REPO_URL = "https://github.com/jerryzwj/video-player"
+
+        /** 隐藏入口批量导入的远程源清单（JSON 快照） */
+        private const val REMOTE_SOURCE_URL = "https://cj.winjun.qzz.io"
     }
 }

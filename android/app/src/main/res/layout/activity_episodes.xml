@@ -29,7 +29,7 @@
                     android:id="@+id/playerView"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    app:resize_mode="zoom" />
+                    app:resize_mode="fit" />
 
                 <ProgressBar
                     android:id="@+id/pbLoad2"
@@ -164,12 +164,20 @@
                             <TextView
                                 android:id="@+id/btnFav"
                                 style="@style/TvButton.Compact"
+                                android:layout_height="40dp"
+                                android:gravity="center"
+                                android:maxLines="1"
+                                android:ellipsize="end"
                                 android:background="@drawable/sel_button"
                                 android:text="☆ 收藏" />
 
                             <TextView
                                 android:id="@+id/btnDown"
                                 style="@style/TvButton.Compact"
+                                android:layout_height="40dp"
+                                android:gravity="center"
+                                android:maxLines="1"
+                                android:ellipsize="end"
                                 android:layout_marginStart="10dp"
                                 android:background="@drawable/sel_button"
                                 android:text="下载队列" />
@@ -177,6 +185,10 @@
                             <TextView
                                 android:id="@+id/btnShare"
                                 style="@style/TvButton.Compact"
+                                android:layout_height="40dp"
+                                android:gravity="center"
+                                android:maxLines="1"
+                                android:ellipsize="end"
                                 android:layout_marginStart="10dp"
                                 android:background="@drawable/sel_button"
                                 android:text="分享" />
@@ -251,7 +263,22 @@
             android:id="@+id/fullPlayerView"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            app:resize_mode="zoom" />
+            app:resize_mode="fit" />
+
+        <TextView
+            android:id="@+id/fullHud"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|center_horizontal"
+            android:layout_marginTop="72dp"
+            android:background="@drawable/bg_overlay_dark"
+            android:paddingStart="22dp"
+            android:paddingTop="10dp"
+            android:paddingEnd="22dp"
+            android:paddingBottom="10dp"
+            android:textColor="@color/tv_text"
+            android:textSize="17sp"
+            android:visibility="gone" />
 
         <ProgressBar
             android:id="@+id/fullPbLoad"

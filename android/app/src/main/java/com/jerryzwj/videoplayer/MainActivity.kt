@@ -56,6 +56,12 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 桌面图标再次拉起时，若栈底已有主页根实例（中间压着详情页等），
+        // 本次是重复压上来的根：直接关掉，露出栈顶原来的页面，而不是把详情页盖住。
+        if (isDuplicateRootRelaunch()) {
+            finish()
+            return
+        }
         applyOrientation()
         applyImmersive()
         store = TvStore(this)
@@ -138,6 +144,19 @@ class MainActivity : Activity() {
                 if (msg.isNotEmpty()) tip(msg)
             }
         }, 1500)
+    }
+
+    /**
+     * 是否为「重复压根」：任务栈底已经是主页根，且任务里不止一个页面
+     * （中间压着详情/搜索等），本次被桌面图标再次拉起的 Main 是压在栈顶的重复实例。
+     */
+    private fun isDuplicateRootRelaunch(): Boolean = try {
+        val am = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
+        val task = am.getRunningTasks(1).firstOrNull()
+        val base = task?.baseActivity
+        base?.className == MainActivity::class.java.name && (task?.numActivities ?: 1) > 1
+    } catch (e: Exception) {
+        false
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()

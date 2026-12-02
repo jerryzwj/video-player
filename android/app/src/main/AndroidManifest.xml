@@ -31,7 +31,7 @@
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:exported="true"
-            android:launchMode="singleTask">
+            android:launchMode="singleTop">
             <!-- 电视桌面入口 -->
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -47,6 +47,7 @@
 
         <activity
             android:name=".EpisodesActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|navigation"
             android:exported="false" />
 
         <activity

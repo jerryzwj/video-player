@@ -1,8 +1,8 @@
 {
-  "versionCode": 52,
-  "versionName": "1.0.51",
-  "apkUrl": "https://github.com/jerryzwj/video-player/releases/download/tv-v1.0.51/video-player-androidtv-v1.0.51.apk",
-  "size": 4431103,
-  "md5": "e4f7b343913a47046404bb276d3a286b",
-  "notes": "1. 全屏改为同页覆盖层复用播放器，切换不重新缓冲、进度保留\n2. 播放/下载选择弹窗进一步收窄\n3. TV 模式详情页保持播放器合一展示"
+  "versionCode": 56,
+  "versionName": "1.1.0",
+  "apkUrl": "https://github.com/jerryzwj/video-player/releases/download/tv-v1.1.0/video-player-androidtv-v1.1.0.apk",
+  "size": 4437335,
+  "md5": "72c38896c88da8d80b1e3d11b0f46d47",
+  "notes": "1. 设置页连点版本号 5 次可批量导入远程源清单（地址重复跳过、同名保留本地）\n2. 修复播放中返回桌面再打开丢失详情页、不能续播的问题\n3. 详情页收藏 / 下载 / 分享按钮高度统一对齐\n4. TV 大屏详情页改为左右分栏布局；播放器播放时常亮；全屏同页覆盖层复用不重新缓冲"
 }
