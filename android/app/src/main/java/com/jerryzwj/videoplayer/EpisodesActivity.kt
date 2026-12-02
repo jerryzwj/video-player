@@ -9,7 +9,9 @@ import android.os.Looper
 import android.os.SystemClock
 import android.text.TextUtils
 import android.util.TypedValue
+import android.view.KeyEvent
 import android.view.View
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -82,6 +84,18 @@ class EpisodesActivity : Activity() {
     private lateinit var btnFull: TextView
     private lateinit var timeBar2: DefaultTimeBar
     private lateinit var tvTime2: TextView
+
+    // —— 同页全屏覆盖层（复用同一个 ExoPlayer，不新开页面、不重新拉流） ——
+    private lateinit var fullPlayerView: PlayerView
+    private lateinit var fullOverlay: FrameLayout
+    private lateinit var fullPbLoad: ProgressBar
+    private lateinit var fullTvError: TextView
+    private lateinit var fullLayCtl: LinearLayout
+    private lateinit var fullBtnPlay: TextView
+    private lateinit var fullTimeBar: DefaultTimeBar
+    private lateinit var fullTvTime: TextView
+    private lateinit var fullBtnExit: TextView
+    private var isFullscreen = false
 
     /** 当前内嵌播放的集索引，-1 表示没在播 */
     private var curPlayIdx = -1
@@ -210,8 +224,39 @@ class EpisodesActivity : Activity() {
             val p = player ?: return@setOnClickListener
             if (p.isPlaying) p.pause() else p.play()
         }
-        btnFull.setOnClickListener { launchFullscreen() }
+        btnFull.setOnClickListener { enterFullscreen() }
         findViewById<TextView>(R.id.btnShare).setOnClickListener { shareCurrent() }
+
+        // —— 全屏覆盖层控件（与内嵌共用同一播放器、同一进度状态） ——
+        fullOverlay = findViewById(R.id.fullOverlay)
+        fullPlayerView = findViewById(R.id.fullPlayerView)
+        fullPbLoad = findViewById(R.id.fullPbLoad)
+        fullTvError = findViewById(R.id.fullTvError)
+        fullLayCtl = findViewById(R.id.fullLayCtl)
+        fullBtnPlay = findViewById(R.id.fullBtnPlay)
+        fullTimeBar = findViewById(R.id.fullTimeBar)
+        fullTvTime = findViewById(R.id.fullTvTime)
+        fullBtnExit = findViewById(R.id.fullBtnExit)
+
+        fullPlayerView.setUseController(false)
+        fullTimeBar.setKeyTimeIncrement(10_000L)
+        fullTimeBar.addListener(object : TimeBar.OnScrubListener {
+            override fun onScrubStart(timeBar: TimeBar, position: Long) { scrubbing2 = true }
+            override fun onScrubMove(timeBar: TimeBar, position: Long) {
+                fullTvTime.text = fmt(position) + "/" + fmt(player?.duration ?: 0)
+            }
+            override fun onScrubStop(timeBar: TimeBar, position: Long, canceled: Boolean) {
+                scrubbing2 = false
+                if (!canceled) player?.seekTo(position)
+            }
+        })
+
+        fullBtnPlay.setOnClickListener {
+            val p = player ?: return@setOnClickListener
+            if (p.isPlaying) p.pause() else p.play()
+        }
+        fullBtnExit.setOnClickListener { exitFullscreen() }
+        fullPlayerView.setOnClickListener { fullLayCtl.visibility = if (fullLayCtl.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
 
         // 播放器按 16:9 折算高度，避免竖屏被压扁
         findViewById<View>(R.id.playerBox).post {
@@ -256,16 +301,24 @@ class EpisodesActivity : Activity() {
         p.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 pbLoad2.visibility = View.GONE
+                fullPbLoad.visibility = View.GONE
                 tvError2.text = "播放失败：" + error.errorCodeName
                 tvError2.visibility = View.VISIBLE
+                fullTvError.text = tvError2.text
+                fullTvError.visibility = View.VISIBLE
             }
 
             override fun onPlaybackStateChanged(state: Int) {
                 when (state) {
-                    Player.STATE_BUFFERING -> pbLoad2.visibility = View.VISIBLE
+                    Player.STATE_BUFFERING -> {
+                        pbLoad2.visibility = View.VISIBLE
+                        fullPbLoad.visibility = View.VISIBLE
+                    }
                     Player.STATE_READY -> {
                         pbLoad2.visibility = View.GONE
+                        fullPbLoad.visibility = View.GONE
                         tvError2.visibility = View.GONE
+                        fullTvError.visibility = View.GONE
                         if (pendingSeek > 0) {
                             val at = pendingSeek
                             pendingSeek = 0
@@ -274,10 +327,14 @@ class EpisodesActivity : Activity() {
                     }
                     Player.STATE_ENDED -> {
                         pbLoad2.visibility = View.GONE
+                        fullPbLoad.visibility = View.GONE
                         // 一集放完自动接下一集
                         if (curPlayIdx + 1 < curEps.size) playEp(curPlayIdx + 1)
                     }
-                    else -> pbLoad2.visibility = View.GONE
+                    else -> {
+                        pbLoad2.visibility = View.GONE
+                        fullPbLoad.visibility = View.GONE
+                    }
                 }
             }
 
@@ -290,15 +347,24 @@ class EpisodesActivity : Activity() {
         val dur = p.duration
         if (dur > 0) {
             timeBar2.setDuration(dur)
+            fullTimeBar.setDuration(dur)
             if (!scrubbing2) {
-                timeBar2.setPosition(p.currentPosition.coerceAtMost(dur))
-                tvTime2.text = fmt(p.currentPosition) + "/" + fmt(dur)
+                val pos = p.currentPosition.coerceAtMost(dur)
+                timeBar2.setPosition(pos)
+                fullTimeBar.setPosition(pos)
+                val t = fmt(p.currentPosition) + "/" + fmt(dur)
+                tvTime2.text = t
+                fullTvTime.text = t
             }
             timeBar2.setBufferedPosition(p.bufferedPosition)
+            fullTimeBar.setBufferedPosition(p.bufferedPosition)
         } else {
             tvTime2.text = "--:--/--:--"
+            fullTvTime.text = "--:--/--:--"
         }
-        btnPlay2.text = if (p.isPlaying) "暂停" else "播放"
+        val playText = if (p.isPlaying) "暂停" else "播放"
+        btnPlay2.text = playText
+        fullBtnPlay.text = playText
     }
 
     private fun saveProgress2() {
@@ -360,8 +426,19 @@ class EpisodesActivity : Activity() {
     override fun onDestroy() {
         super.onDestroy()
         ui.removeCallbacks(tick2)
+        fullPlayerView.player = null
+        playerView.player = null
         player?.release()
         player = null
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        // 全屏时返回键先退出全屏，不直接离开详情页
+        if (keyCode == KeyEvent.KEYCODE_BACK && isFullscreen) {
+            exitFullscreen()
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
     }
 
     /** 剧情简介默认两行，点一下展开全文、再点收起 */
@@ -472,6 +549,7 @@ class EpisodesActivity : Activity() {
             listOf("播放", "下载"),
             -1,
             "取消",
+            maxWidthDp = 280,
             onPick = { which ->
                 if (which == 0) {
                     val idx = curEps.indexOfFirst { it.url == ep.url }
@@ -503,24 +581,27 @@ class EpisodesActivity : Activity() {
         (rvEpisodes.adapter as? EpisodeAdapter)?.setCurrent(idx)
     }
 
-    /** 拉起全屏沉浸播放器（保留完整手势 / 倍速 / 上下集） */
-    private fun launchFullscreen() {
-        val ep = curEps.getOrNull(curPlayIdx) ?: curEps.firstOrNull() ?: return
-        val i = Intent(this, PlayerActivity::class.java)
-        i.putExtra("url", ep.url)
-        i.putExtra("name", title)
-        i.putExtra("ep", ep.name)
-        i.putExtra("api", api)
-        i.putExtra("ids", ids)
-        i.putExtra("pic", pic)
-        val idx = curEps.indexOfFirst { it.url == ep.url }
-        if (curEps.size > 1 && idx >= 0) {
-            val list = ArrayList<String>(curEps.size)
-            curEps.forEach { list.add(it.name + "\u0001" + it.url) }
-            i.putStringArrayListExtra("eps", list)
-            i.putExtra("epIdx", idx)
-        }
-        startActivity(i)
+    /** 进入同页全屏：把当前播放器从内嵌框解绑、绑到覆盖层，缓冲 / 进度 / 播放状态全部保留，不重新拉流 */
+    private fun enterFullscreen() {
+        val p = player ?: return
+        playerView.player = null
+        fullPlayerView.player = p
+        fullOverlay.visibility = View.VISIBLE
+        fullLayCtl.visibility = View.VISIBLE
+        isFullscreen = true
+        applyImmersive(force = true)
+        if (!UiMode.isPhoneNow(this)) fullBtnPlay.requestFocus()
+        refreshCtl2()
+    }
+
+    /** 退出全屏：把播放器绑回内嵌框 */
+    private fun exitFullscreen() {
+        val p = player
+        fullPlayerView.player = null
+        if (p != null) playerView.player = p
+        fullOverlay.visibility = View.GONE
+        isFullscreen = false
+        applyImmersive()
     }
 
     /** 分享当前集：系统转发标题 + 直链 */

@@ -1,8 +1,8 @@
 {
-  "versionCode": 51,
-  "versionName": "1.0.50",
-  "apkUrl": "https://github.com/jerryzwj/video-player/releases/download/tv-v1.0.50/video-player-androidtv-v1.0.50.apk",
-  "size": 4429267,
-  "md5": "c1f7e4452d03ccadb3feb119eb2d3dbc",
-  "notes": "1. 详情页打开即定位到顶部播放器，不再先停在选集网格\n2. 内嵌播放器横向铺满屏幕，去掉左右留白与比例黑边\n3. 播放/下载选择弹窗收窄宽度"
+  "versionCode": 52,
+  "versionName": "1.0.51",
+  "apkUrl": "https://github.com/jerryzwj/video-player/releases/download/tv-v1.0.51/video-player-androidtv-v1.0.51.apk",
+  "size": 4431103,
+  "md5": "e4f7b343913a47046404bb276d3a286b",
+  "notes": "1. 全屏改为同页覆盖层复用播放器，切换不重新缓冲、进度保留\n2. 播放/下载选择弹窗进一步收窄\n3. TV 模式详情页保持播放器合一展示"
 }

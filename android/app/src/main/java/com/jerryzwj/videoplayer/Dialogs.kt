@@ -24,11 +24,12 @@ object Dialogs {
 
     private fun dp(a: Activity, v: Int): Int = (v * a.resources.displayMetrics.density).toInt()
 
-    private fun shell(a: Activity, root: View, widthRatio: Float = 0.74f): AlertDialog {
+    private fun shell(a: Activity, root: View, widthRatio: Float = 0.74f, maxWidthPx: Int = Int.MAX_VALUE): AlertDialog {
         val dlg = AlertDialog.Builder(a).setView(root).create()
         dlg.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        val w = minOf((a.resources.displayMetrics.widthPixels * widthRatio).toInt(), maxWidthPx)
         dlg.window?.setLayout(
-            (a.resources.displayMetrics.widthPixels * widthRatio).toInt(),
+            w,
             ViewGroup.LayoutParams.WRAP_CONTENT
         )
         return dlg
@@ -64,9 +65,10 @@ object Dialogs {
         items: List<String>,
         markIndex: Int = -1,
         cancelText: String = "取消",
+        maxWidthDp: Int = 0,
         onPick: (Int) -> Unit,
         onCancel: (() -> Unit)? = null
-    ): AlertDialog = listDialog(a, title, items, markIndex, cancelText, onPick, onCancel).also { it.show() }
+    ): AlertDialog = listDialog(a, title, items, markIndex, cancelText, maxWidthDp, onPick, onCancel).also { it.show() }
 
     fun listDialog(
         a: Activity,
@@ -74,6 +76,7 @@ object Dialogs {
         items: List<String>,
         markIndex: Int = -1,
         cancelText: String = "取消",
+        maxWidthDp: Int = 0,
         onPick: (Int) -> Unit,
         onCancel: (() -> Unit)? = null
     ): AlertDialog {
@@ -119,7 +122,8 @@ object Dialogs {
             })
         })
 
-        val dlg = shell(a, box, 0.62f)
+        val maxW = if (maxWidthDp > 0) dp(a, maxWidthDp) else Int.MAX_VALUE
+        val dlg = shell(a, box, 0.62f, maxW)
         dlgRef = dlg
         dlg.setOnShowListener {
             val first = if (markIndex >= 0) rowsBox.getChildAt(markIndex) else rowsBox.getChildAt(0)

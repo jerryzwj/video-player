@@ -238,4 +238,89 @@
             </LinearLayout>
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>
+
+    <!-- 同页全屏覆盖层：复用同一个 ExoPlayer，解绑内嵌框后绑到这里，不重新拉流、缓冲进度都保留 -->
+    <FrameLayout
+        android:id="@+id/fullOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@android:color/black"
+        android:visibility="gone">
+
+        <androidx.media3.ui.PlayerView
+            android:id="@+id/fullPlayerView"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            app:resize_mode="zoom" />
+
+        <ProgressBar
+            android:id="@+id/fullPbLoad"
+            android:layout_width="42dp"
+            android:layout_height="42dp"
+            android:layout_gravity="center"
+            android:indeterminateTint="@color/tv_accent"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/fullTvError"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:background="@drawable/bg_overlay_dark"
+            android:paddingStart="22dp"
+            android:paddingTop="16dp"
+            android:paddingEnd="22dp"
+            android:paddingBottom="16dp"
+            android:textColor="#FFFFFFFF"
+            android:textSize="15sp"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:id="@+id/fullLayCtl"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom"
+            android:background="@drawable/bg_overlay_dark"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="16dp"
+            android:paddingTop="10dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="10dp">
+
+            <TextView
+                android:id="@+id/fullBtnPlay"
+                style="@style/TvCtlBtn"
+                android:text="播放" />
+
+            <androidx.media3.ui.DefaultTimeBar
+                android:id="@+id/fullTimeBar"
+                android:layout_width="0dp"
+                android:layout_height="26dp"
+                android:layout_weight="1"
+                android:layout_marginStart="10dp"
+                android:layout_marginEnd="10dp"
+                app:bar_height="4dp"
+                app:buffered_color="#55FFFFFF"
+                app:played_color="@color/tv_accent"
+                app:scrubber_color="@color/tv_accent"
+                app:scrubber_dragged_size="16dp"
+                app:scrubber_enabled_size="13dp"
+                app:unplayed_color="#33FFFFFF" />
+
+            <TextView
+                android:id="@+id/fullTvTime"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:maxLines="1"
+                android:textColor="@color/tv_text_sub"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/fullBtnExit"
+                style="@style/TvCtlBtn"
+                android:layout_marginStart="10dp"
+                android:text="退出全屏" />
+        </LinearLayout>
+    </FrameLayout>
 </FrameLayout>

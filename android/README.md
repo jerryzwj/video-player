@@ -175,7 +175,7 @@ Release 的 `version.json` 资产（给 latest 直链读）；仓库目录内不
 **两个模式都保持横屏**：列表是网格排版，竖屏（360dp 宽）会把顶栏的标题、源名、换源、搜索、设置挤成一团，
 所以手机模式只是额外允许左右翻转（`SCREEN_ORIENTATION_SENSOR_LANDSCAPE`）。要看竖屏得走另一套布局。
 
-播放页不受模式影响，两种模式都强制全屏（`applyImmersive(force = true)`）。
+详情页内嵌播放器即主播放器；点全屏在**同页覆盖层**放大——复用同一个 ExoPlayer，只把 PlayerView 从内嵌框解绑绑到覆盖层，缓冲 / 进度 / 播放状态全部保留，不重新拉流；覆盖层强制沉浸（`applyImmersive(force = true)`）。
 
 ## 全屏与列数
 
@@ -216,23 +216,50 @@ app/src/main/java/com/jerryzwj/videoplayer/
   ImageCache.kt     封面异步加载（ac=detail 会带 vod_pic）
   Adapters.kt       分类条 / 剧集网格 / 集数按钮三个 Adapter
   MainActivity.kt   浏览页：源、搜索、分类、剧集网格、翻页、设置入口
-  EpisodesActivity.kt 选集页：解析播放列表、多线路切换、集数网格、收藏
+  EpisodesActivity.kt 选集/详情合一页：解析播放列表、多线路切换、集数网格、收藏、内嵌播放器与同页全屏覆盖层
   SearchActivity.kt 搜索页：输入法 / 内置字母键盘 / 最近搜索
   ShelfActivity.kt  播放历史 / 我的收藏 列表
-  PlayerActivity.kt 播放页：ExoPlayer + PlayerView（开播即记历史）
+  PlayerActivity.kt 历史直链兜底播放页：ExoPlayer + PlayerView（无详情线路时单集直链直开）
 app/src/test/java/com/jerryzwj/videoplayer/
   ApiParseTest.kt   播放地址解析的 JVM 单测（7 个用例）
   HttpDnsTest.kt    DNS 报文 / 模式轮换 / 劫持判定（12 个用例）
   UpdateParseTest.kt 更新清单解析（6 个用例）
 ```
 
-## 采集接口
+## 采集源格式
 
-采集源由用户自行添加。导入集合清单时认下面这种 JSON 结构（`sources` 数组，逐条 `name` / `url`，只收 https，按 url 去重）：
+App 不内置任何源，出厂为空；源全部由用户自行添加，只保存在本机。添加方式有两种：单条手填、导入 JSON 集合清单。
+
+### 单条源（手填）
+
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| `name` | 否 | 源名称；留空时默认取接口域名 |
+| `url` | 是 | 采集接口地址（FFZY / 苹果 CMS 协议），形如 `https://xxx.com/api.php/provide/vod`；缺 `http://` / `https://` 前缀时自动补 `https://` |
+
+### 集合清单（JSON 链接导入）
+
+粘贴一个可公开访问的 JSON 链接（如 GitHub raw），App 拉取后批量导入，**只导当前快照**，不保存订阅地址、不做后续订阅更新。
+
+顶层为 JSON 对象，`sources` 为数组，每条元素含 `name` / `url`：
 
 ```json
-{"sources":[{"name":"示例源","url":"https://example.com/api.php/provide/vod"}]}
+{
+  "sources": [
+    { "name": "示例源 A", "url": "https://example.com/api.php/provide/vod" },
+    { "name": "示例源 B", "url": "https://demo.tv/api.php/provide/vod" }
+  ]
+}
 ```
+
+解析与校验规则（`Api.kt` 的 `parseSources`）：
+
+- `url` 必填，且必须是 `https://` 开头；`http://` 地址跳过不收
+- 按 `url` 去重，重复地址只保留第一条
+- `name` 留空时用 `url` 顶替
+- 顶层取不到 `sources` 数组、或清单解析不出可用源时，导入失败并提示格式不对
+
+### 源站接口约定（FFZY / 苹果 CMS）
 
 ### 列表（走 ac=detail，不走 ac=list）
 
