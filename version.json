@@ -1,9 +1,9 @@
 {
-  "versionCode": 49,
-  "versionName": "1.0.48",
-  "apkUrl": "https://github.com/jerryzwj/video-player/releases/download/tv-v1.0.48/video-player-androidtv-v1.0.48.apk",
-  "apkUrlMirror": "https://cdn.jsdelivr.net/gh/jerryzwj/video-player@main/apk/video-player-androidtv-v1.0.48.apk",
-  "size": 4423995,
-  "md5": "1706697d3d2418eb6bdb772836df15c9",
-  "notes": "1. 移除全部内置、合集与远程采集源，出厂为空；应用不内置任何影视资源，源由你自行添加、自负其责\n2. 添加源改为弹窗：可手填单个源，也可粘贴 GitHub JSON 清单批量导入（只导当前快照）\n3. 已添加的源新增「修改」按钮，可改名称和接口地址\n4. 没有源时首页引导去添加；清理了旧的隐藏远程源入口"
+  "versionCode": 50,
+  "versionName": "1.0.49",
+  "apkUrl": "https://github.com/jerryzwj/video-player/releases/download/tv-v1.0.49/video-player-androidtv-v1.0.49.apk",
+  "apkUrlMirror": "https://cdn.jsdelivr.net/gh/jerryzwj/video-player@main/apk/video-player-androidtv-v1.0.49.apk",
+  "size": 4429007,
+  "md5": "addef46398e644e0bbcec8a03f783f8a",
+  "notes": "1. 详情页改为播放器在上、信息选集在下的合一布局；进页自动续播上次进度，没有记录就播第一集\n2. 播放器一键进入全屏沉浸模式；后台切回自动继续播放，不会被打断成暂停\n3. 新增分享按钮，可转发剧集标题与播放直链\n4. 加固更新下载：放宽大文件超时、增加下载停滞检测，失败提示更明确"
 }
