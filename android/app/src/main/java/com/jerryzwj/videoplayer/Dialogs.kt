@@ -119,7 +119,7 @@ object Dialogs {
             })
         })
 
-        val dlg = shell(a, box)
+        val dlg = shell(a, box, 0.62f)
         dlgRef = dlg
         dlg.setOnShowListener {
             val first = if (markIndex >= 0) rowsBox.getChildAt(markIndex) else rowsBox.getChildAt(0)

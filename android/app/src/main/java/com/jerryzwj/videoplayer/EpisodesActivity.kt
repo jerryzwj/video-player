@@ -112,7 +112,16 @@ class EpisodesActivity : Activity() {
         applyOrientation()
         applyImmersive()
         setContentView(R.layout.activity_episodes)
-        applyPhonePadding()
+
+        val svRoot = findViewById<androidx.core.widget.NestedScrollView>(R.id.svRoot)
+        val layContent = findViewById<LinearLayout>(R.id.layContent)
+        // 播放器贴边铺满；只有下方信息区留左右边距，手机模式收窄
+        if (UiMode.isPhoneNow(this)) {
+            val h = dp(14)
+            layContent.setPadding(h, 0, h, 0)
+        }
+        // 进页先回到顶部播放器，别让选集网格把页面顶下去
+        svRoot.post { svRoot.scrollTo(0, 0) }
 
         tvTitle = findViewById(R.id.tvTitle)
         tvTip = findViewById(R.id.tvTip)
@@ -441,7 +450,6 @@ class EpisodesActivity : Activity() {
         tvTip.text = "共 " + eps.size + " 集 · 点一集选择播放或下载"
         curEps = eps
         rvEpisodes.adapter = EpisodeAdapter(eps) { ep -> askPlayOrDownload(ep) }
-        rvEpisodes.post { rvEpisodes.requestFocus() }
 
         // 进页自动起播：优先续播上次那一集，没有记录就播第一集；整条线路只自动起播一次
         val startIdx = if (resumeEp.isNotEmpty()) {
