@@ -158,4 +158,14 @@ class ApiParseTest {
         // 关键词为空时不拦截
         assertTrue(Api.matchesKeyword("任意片名", ""))
     }
+
+    @Test
+    fun searchIgnoredByServerDetectsLooseServer() {
+        // 回了 20 条却一条都不命中：关键词被源站忽略，判不支持搜索
+        assertTrue(Api.searchIgnoredByServer(20, 0))
+        // 服务端本来就空：属于库里没这片，不是忽略搜索
+        assertFalse(Api.searchIgnoredByServer(0, 0))
+        // 有命中：正常结果
+        assertFalse(Api.searchIgnoredByServer(20, 3))
+    }
 }

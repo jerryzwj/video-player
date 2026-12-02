@@ -144,6 +144,13 @@ object Api {
     private fun normalize(s: String): String =
         s.lowercase().replace(Regex("[\\s\\p{P}\\p{S}]+"), "")
 
+    /**
+     * 服务端返回了条目，但本地关键词过滤后一条都没命中 → 关键词被源站忽略（接口不支持检索，
+     * 只是把首页列表又回了一遍）。这种情况不再往后翻页，直接提示该站点不支持搜索。
+     */
+    fun searchIgnoredByServer(rawSize: Int, matchedSize: Int): Boolean =
+        rawSize > 0 && matchedSize == 0
+
     /** 图片防盗链常要 Referer，用采集接口的站点根 */
     fun baseOf(api: String): String = try {
         val u = java.net.URL(api)

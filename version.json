@@ -1,8 +1,8 @@
 {
-  "versionCode": 58,
-  "versionName": "1.1.02",
-  "apkUrl": "https://github.com/jerryzwj/video-player/releases/download/tv-v1.1.02/video-player-androidtv-v1.1.02.apk",
-  "size": 4437907,
-  "md5": "1c1c33b54a52ed33fafb65798e0df1fd",
-  "notes": "1. 修复搜索在不支持关键词检索的源上一页页无限翻页、长时间卡住的问题：连续无匹配即停止\n2. 搜索结果按标题关键词本地校验，过滤服务端宽松匹配带回的无关条目\n3. 修复播放中返回桌面再打开丢失详情页、不能续播的问题\n4. 详情页收藏 / 下载 / 分享按钮高度统一对齐；TV 详情左右分栏、播放器常亮"
+  "versionCode": 59,
+  "versionName": "1.1.03",
+  "apkUrl": "https://github.com/jerryzwj/video-player/releases/download/tv-v1.1.03/video-player-androidtv-v1.1.03.apk",
+  "size": 4438331,
+  "md5": "d44e7f1e2d630c25b4dce308241523f9",
+  "notes": "1. 识别不支持关键词检索的采集源，搜索时直接提示该站点不支持搜索，不再逐页翻找\n2. 搜索结果按标题关键词本地校验，过滤服务端宽松匹配带回的无关条目\n3. 修复播放中返回桌面再打开丢失详情页、不能续播的问题\n4. 详情页按钮高度统一对齐；TV 详情左右分栏、播放器常亮"
 }

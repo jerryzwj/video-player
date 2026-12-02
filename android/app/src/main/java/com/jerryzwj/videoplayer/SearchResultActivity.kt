@@ -125,13 +125,10 @@ class SearchResultActivity : Activity() {
         val res = r.getOrNull()
         if (res == null) {
             val why = r.exceptionOrNull()?.message.orEmpty()
-            tvHint.visibility = View.VISIBLE
-            tvHint.text = "搜不出来：" + why.ifEmpty { "网络错误" } +
-                "\n点这里再试一次"
-            tvHint.isClickable = true
-            tvHint.setOnClickListener {
-                itemCountReset()
-                load(1)
+            if (isUnsupportedMsg(why)) {
+                showHint("该站点不支持关键词搜索，换个采集源试试", clickable = false)
+            } else {
+                showHint("搜不出来：" + why.ifEmpty { "网络错误" } + "\n点这里再试一次", clickable = true)
             }
             return
         }
@@ -145,6 +142,18 @@ class SearchResultActivity : Activity() {
         total = items.size
         adapter?.notifyDataSetChanged()
         tvCount.text = if (items.isEmpty()) "" else "共 " + total + " 部"
+
+        // 第一页就识别关键词被源站忽略：回了一堆条目却没有一条命中，直接提示不支持搜索，不再往后翻
+        if (pg == 1 && Api.searchIgnoredByServer(res.items.size, fresh.size)) {
+            showHint("该站点不支持关键词搜索，换个采集源试试", clickable = false)
+            return
+        }
+        // 第一页服务端本来就空：库里确实没有，不必再翻第二页
+        if (pg == 1 && res.items.isEmpty()) {
+            showHint("没搜到「" + keyword + "」，换个词试试，或去设置换一个采集源", clickable = false)
+            return
+        }
+
         // 连续几页都滤不到匹配就停止：不支持搜索的源只会一直回首页列表，不能把几千页翻一遍
         val canMore = pg < pageCount && pg < MAX_PAGES && consecutiveEmpty < MAX_EMPTY_PAGES
         when {
@@ -153,10 +162,25 @@ class SearchResultActivity : Activity() {
                 if (pg == 1) rvResult.post { rvResult.requestFocus() }
             }
             canMore -> load(pg + 1)
-            else -> {
-                tvHint.visibility = View.VISIBLE
-                tvHint.text = "没搜到「" + keyword + "」，换个词试试，或去设置换一个采集源"
+            else -> showHint("没搜到「" + keyword + "」，换个词试试，或去设置换一个采集源", clickable = false)
+        }
+    }
+
+    /** 接口明确声明禁搜 / 不支持搜索（含英文 forbids keyword search） */
+    private fun isUnsupportedMsg(m: String): Boolean =
+        m.contains("不支持") || m.contains("禁止搜索") || m.contains("forbids", true)
+
+    private fun showHint(text: String, clickable: Boolean) {
+        tvHint.visibility = View.VISIBLE
+        tvHint.text = text
+        tvHint.isClickable = clickable
+        if (clickable) {
+            tvHint.setOnClickListener {
+                itemCountReset()
+                load(1)
             }
+        } else {
+            tvHint.setOnClickListener(null)
         }
     }
 
