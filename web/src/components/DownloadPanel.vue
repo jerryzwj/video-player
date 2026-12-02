@@ -1,0 +1,293 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import {
+  downloads,
+  downloadPanel,
+  activeCount,
+  clearFinished,
+  cancelTask,
+  cancelAll,
+  progressOf,
+  type DownloadStatus
+} from '../store/downloads'
+
+const tasks = computed(() => downloads.tasks)
+
+const hasFinished = computed(() =>
+  tasks.value.some((t) => t.status === 'done' || t.status === 'error')
+)
+
+function close() {
+  downloadPanel.open = false
+}
+
+function statusText(s: DownloadStatus): string {
+  switch (s) {
+    case 'pending':
+      return '排队中'
+    case 'running':
+      return '下载中'
+    case 'done':
+      return '已完成'
+    case 'error':
+      return '失败'
+    case 'canceled':
+      return '已取消'
+  }
+}
+</script>
+
+<template>
+  <teleport to="body">
+    <div v-if="downloadPanel.open" class="dl-overlay" @click.self="close">
+      <aside class="dl-panel">
+        <header class="dl-head">
+          <div class="dl-head-title">
+            下载
+            <span v-if="activeCount()" class="dl-badge">{{ activeCount() }}</span>
+          </div>
+          <div class="dl-head-actions">
+            <button v-if="activeCount()" class="btn btn-ghost" @click="cancelAll">
+              全部取消
+            </button>
+            <button v-if="hasFinished" class="btn btn-ghost" @click="clearFinished">
+              清除已完成
+            </button>
+            <button class="dl-close" aria-label="关闭" @click="close">×</button>
+          </div>
+        </header>
+
+        <div class="dl-list">
+          <div v-if="!tasks.length" class="empty">暂无下载任务</div>
+
+          <div v-for="t in tasks" :key="t.id" class="dl-item" :class="t.status">
+            <div class="dl-item-row">
+              <div class="dl-item-main">
+                <div class="dl-item-name">{{ t.dramaName }} · {{ t.epName }}</div>
+                <div class="dl-item-sub">
+                  <span v-if="t.lineName" class="dl-line">{{ t.lineName }}</span>
+                  <span class="dl-status">{{ statusText(t.status) }}</span>
+                </div>
+              </div>
+              <div class="dl-item-right">
+                <template v-if="t.status === 'running'">
+                  <div class="dl-bar">
+                    <div class="dl-bar-fill" :style="{ width: progressOf(t) + '%' }"></div>
+                  </div>
+                  <span class="dl-pct">{{ progressOf(t) }}%</span>
+                </template>
+                <span v-else-if="t.status === 'pending'" class="dl-tag">排队中</span>
+                <span v-else-if="t.status === 'done'" class="dl-tag done">已完成</span>
+                <span v-else-if="t.status === 'canceled'" class="dl-tag canceled">已取消</span>
+                <span v-else class="dl-tag error">失败</span>
+                <button
+                  v-if="t.status === 'pending' || t.status === 'running'"
+                  class="dl-cancel"
+                  @click="cancelTask(t.id)"
+                >
+                  取消
+                </button>
+              </div>
+            </div>
+            <div v-if="t.error" class="dl-item-error">{{ t.error }}</div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </teleport>
+</template>
+
+<style scoped>
+.dl-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  justify-content: flex-end;
+}
+
+.dl-panel {
+  width: 380px;
+  max-width: 92vw;
+  height: 100%;
+  background: var(--bg-2);
+  border-left: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  animation: slide-in 0.2s ease;
+}
+
+@keyframes slide-in {
+  from {
+    transform: translateX(40px);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+.dl-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.dl-head-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 16px;
+}
+
+.dl-badge {
+  background: var(--accent);
+  color: #06130c;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 1px 8px;
+}
+
+.dl-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.dl-close {
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--border);
+  background: var(--bg-3);
+  border-radius: var(--radius-sm);
+  color: var(--text-sub);
+  font-size: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dl-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dl-item {
+  background: var(--bg-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+}
+
+.dl-item-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.dl-item-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.dl-item-name {
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dl-item-sub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
+.dl-status {
+  color: var(--text-sub);
+}
+
+.dl-item-right {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dl-bar {
+  width: 90px;
+  height: 6px;
+  background: var(--border);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.dl-bar-fill {
+  height: 100%;
+  background: var(--accent);
+  border-radius: 999px;
+}
+
+.dl-pct {
+  font-size: 12px;
+  color: var(--text-sub);
+  min-width: 38px;
+  text-align: right;
+}
+
+.dl-tag {
+  font-size: 12px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--bg-2);
+  color: var(--text-sub);
+}
+
+.dl-tag.done {
+  color: var(--accent);
+  background: var(--accent-bg);
+}
+
+.dl-tag.error {
+  color: var(--danger);
+  background: rgba(229, 99, 95, 0.12);
+}
+
+.dl-tag.canceled {
+  color: var(--text-faint);
+  background: var(--bg-2);
+}
+
+.dl-cancel {
+  border: 1px solid var(--border);
+  background: var(--bg-2);
+  color: var(--text-sub);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  padding: 3px 10px;
+}
+
+.dl-cancel:hover {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.dl-item-error {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--danger);
+}
+</style>

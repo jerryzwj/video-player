@@ -1,0 +1,223 @@
+import { reactive } from 'vue'
+import { downloadEpisode, type DownloadProgress } from '../download/hls'
+
+export type DownloadStatus = 'pending' | 'running' | 'done' | 'error' | 'canceled'
+
+export interface DownloadTask {
+  id: string
+  dramaName: string
+  epName: string
+  lineName: string
+  url: string
+  status: DownloadStatus
+  done: number
+  total: number
+  error: string
+  createdAt: number
+}
+
+const PREFIX = 'jian_vw_dl_history'
+const MAX_HISTORY = 100
+/** 同时下载的集数（多集并发） */
+const MAX_TASKS = 2
+
+interface HistoryRecord {
+  dramaName: string
+  epName: string
+  lineName: string
+  status: 'done' | 'error'
+  error: string
+  createdAt: number
+}
+
+function loadHistory(): HistoryRecord[] {
+  try {
+    const raw = localStorage.getItem(PREFIX)
+    return raw ? (JSON.parse(raw) as HistoryRecord[]) : []
+  } catch {
+    return []
+  }
+}
+
+function saveHistory(recs: HistoryRecord[]): void {
+  try {
+    localStorage.setItem(PREFIX, JSON.stringify(recs.slice(0, MAX_HISTORY)))
+  } catch {
+    // 存储满或被禁用：不阻断下载
+  }
+}
+
+export const downloads = reactive({ tasks: [] as DownloadTask[] })
+
+/** 下载面板开关（全局） */
+export const downloadPanel = reactive({ open: false })
+
+/** 每个进行中任务对应的中止控制器 */
+const controllers = new Map<string, AbortController>()
+let workers = 0
+let seq = 0
+
+// 启动时回填历史（只读快照，刷新后进行中的任务无法续传）
+for (const h of loadHistory()) {
+  downloads.tasks.push({
+    id: `hist-${h.createdAt}-${seq++}`,
+    dramaName: h.dramaName,
+    epName: h.epName,
+    lineName: h.lineName,
+    url: '',
+    status: h.status,
+    done: h.status === 'done' ? 1 : 0,
+    total: 1,
+    error: h.error,
+    createdAt: h.createdAt
+  })
+}
+
+export interface EnqueueItem {
+  dramaName: string
+  epName: string
+  lineName: string
+  url: string
+}
+
+/** 进行中（排队 + 下载中）数量，用于顶栏角标 */
+export function activeCount(): number {
+  return downloads.tasks.filter(
+    (t) => t.status === 'pending' || t.status === 'running'
+  ).length
+}
+
+/** 批量入队；按「影片 + 集名」去重，随后并发执行；失败/取消项允许重新入队重试 */
+export function enqueueDownloads(items: EnqueueItem[]): number {
+  let added = 0
+  for (const it of items) {
+    if (!it.url) continue
+    const key = `${it.dramaName}||${it.epName}`
+    const idx = downloads.tasks.findIndex((t) => `${t.dramaName}||${t.epName}` === key)
+    if (idx >= 0) {
+      const old = downloads.tasks[idx]
+      if (old.status !== 'error' && old.status !== 'canceled') continue
+      downloads.tasks.splice(idx, 1) // 失败 / 取消记录清除后重新排队
+    }
+    downloads.tasks.unshift({
+      id: `${Date.now()}-${seq++}`,
+      ...it,
+      status: 'pending',
+      done: 0,
+      total: 0,
+      error: '',
+      createdAt: Date.now()
+    })
+    added++
+  }
+  pump()
+  return added
+}
+
+function pump(): void {
+  while (workers < MAX_TASKS && downloads.tasks.some((t) => t.status === 'pending')) {
+    workers++
+    void runWorker()
+  }
+}
+
+async function runWorker(): Promise<void> {
+  try {
+    while (true) {
+      const task = downloads.tasks.find((t) => t.status === 'pending')
+      if (!task) break
+      task.status = 'running'
+
+      const ctrl = new AbortController()
+      controllers.set(task.id, ctrl)
+      const fileName = `${task.dramaName}-${task.epName}`
+      try {
+        await downloadEpisode(
+          fileName,
+          task.url,
+          (p: DownloadProgress) => {
+            task.done = p.done
+            task.total = p.total
+          },
+          ctrl.signal
+        )
+        task.status = 'done'
+        if (!task.total) task.total = 1
+        task.done = task.total
+      } catch (e) {
+        if (ctrl.signal.aborted) {
+          task.status = 'canceled'
+          task.error = '已取消'
+        } else {
+          task.status = 'error'
+          task.error = e instanceof Error ? e.message : '下载失败'
+        }
+      } finally {
+        controllers.delete(task.id)
+      }
+    }
+  } finally {
+    workers--
+    persistHistory()
+  }
+}
+
+/** 取消单条：排队中直接移除；下载中中止请求并标记为已取消 */
+export function cancelTask(id: string): void {
+  const task = downloads.tasks.find((t) => t.id === id)
+  if (!task) return
+  if (task.status === 'pending') {
+    downloads.tasks = downloads.tasks.filter((t) => t.id !== id)
+    return
+  }
+  if (task.status === 'running') controllers.get(id)?.abort()
+}
+
+/** 取消全部：中止进行中，清空排队 */
+export function cancelAll(): void {
+  controllers.forEach((c) => c.abort())
+  downloads.tasks = downloads.tasks.filter((t) => t.status !== 'pending')
+}
+
+function persistHistory(): void {
+  const recs: HistoryRecord[] = downloads.tasks
+    .filter((t) => t.status === 'done' || t.status === 'error')
+    .map((t) => ({
+      dramaName: t.dramaName,
+      epName: t.epName,
+      lineName: t.lineName,
+      status: t.status as 'done' | 'error',
+      error: t.error,
+      createdAt: t.createdAt
+    }))
+  saveHistory(recs)
+}
+
+/** 清除已结束（完成 / 失败 / 取消）任务，保留进行中 */
+export function clearFinished(): void {
+  downloads.tasks = downloads.tasks.filter(
+    (t) => t.status === 'pending' || t.status === 'running'
+  )
+  persistHistory()
+}
+
+/** 清除下载历史快照，保留进行中的任务 */
+export function clearHistory(): void {
+  downloads.tasks = downloads.tasks.filter(
+    (t) => t.status === 'pending' || t.status === 'running'
+  )
+  localStorage.removeItem(PREFIX)
+}
+
+/** 清空全部下载任务与历史（中止进行中） */
+export function clearAll(): void {
+  controllers.forEach((c) => c.abort())
+  controllers.clear()
+  downloads.tasks = []
+  localStorage.removeItem(PREFIX)
+}
+
+export function progressOf(t: DownloadTask): number {
+  if (t.total <= 0) return 0
+  return Math.min(100, Math.round((t.done / t.total) * 100))
+}

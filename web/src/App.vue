@@ -1,0 +1,208 @@
+<script setup lang="ts">
+import { ref } from 'vue'
+import { RouterLink, RouterView } from 'vue-router'
+import DownloadPanel from './components/DownloadPanel.vue'
+import { downloadPanel, activeCount } from './store/downloads'
+import { importFromUrl, REMOTE_LIST_URL } from './store/remoteSources'
+
+const TAP_COUNT = 5
+const TAP_WINDOW = 2000
+let taps = 0
+let lastTapAt = 0
+
+const toast = ref('')
+let toastTimer: number | undefined
+
+function showToast(msg: string) {
+  toast.value = msg
+  window.clearTimeout(toastTimer)
+  toastTimer = window.setTimeout(() => (toast.value = ''), 3200)
+}
+
+function onSettingsTap() {
+  const now = Date.now()
+  if (now - lastTapAt > TAP_WINDOW) taps = 0
+  lastTapAt = now
+  taps++
+  if (taps < TAP_COUNT) return
+  taps = 0
+  void doImportRemote()
+}
+
+async function doImportRemote() {
+  showToast('正在导入远程源…')
+  try {
+    const res = await importFromUrl(REMOTE_LIST_URL)
+    showToast(`导入完成：新增 ${res.added} 个，共 ${res.total} 个`)
+  } catch (e) {
+    showToast(`远程源导入失败：${e instanceof Error ? e.message : '网络错误'}`)
+  }
+}
+</script>
+
+<template>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <RouterLink to="/" class="brand">
+        <svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true">
+          <rect x="1" y="1" width="30" height="30" rx="8" fill="#34c77b" />
+          <path
+            d="M12 10.5 L22 16 L12 21.5 Z"
+            fill="none"
+            stroke="#ffffff"
+            stroke-width="2.4"
+            stroke-linejoin="round"
+          />
+        </svg>
+        <span class="brand-name">简·影视 Web</span>
+      </RouterLink>
+
+      <nav class="nav">
+        <RouterLink to="/" class="nav-link">首页</RouterLink>
+        <RouterLink to="/shelf" class="nav-link">书架</RouterLink>
+        <RouterLink to="/sources" class="nav-link">源管理</RouterLink>
+        <RouterLink to="/settings" class="nav-link" @click="onSettingsTap">设置</RouterLink>
+      </nav>
+
+      <button class="btn dl-entry" :aria-label="'下载'" @click="downloadPanel.open = true">
+        <svg
+          viewBox="0 0 24 24"
+          width="18"
+          height="18"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path d="M12 3v12" />
+          <path d="M7 10l5 5 5-5" />
+          <path d="M4 21h16" />
+        </svg>
+        <span v-if="activeCount()" class="dl-entry-badge">{{ activeCount() }}</span>
+      </button>
+
+      <RouterLink to="/search" class="btn btn-primary nav-search">搜索</RouterLink>
+    </div>
+  </header>
+
+  <DownloadPanel />
+
+  <div v-if="toast" class="toast">{{ toast }}</div>
+
+  <main class="container main">
+    <RouterView v-slot="{ Component }">
+      <keep-alive :include="['HomeView', 'SearchView', 'ShelfView']">
+        <component :is="Component" />
+      </keep-alive>
+    </RouterView>
+  </main>
+</template>
+
+<style scoped>
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: rgba(15, 18, 16, 0.92);
+  border-bottom: 1px solid var(--border);
+  backdrop-filter: blur(8px);
+}
+
+.topbar-inner {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  height: 60px;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 700;
+}
+
+.brand-name {
+  font-size: 16px;
+}
+
+.nav {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.nav-link {
+  padding: 8px 14px;
+  border-radius: var(--radius-sm);
+  color: var(--text-sub);
+}
+
+.nav-link.router-link-active {
+  color: var(--accent);
+  background: var(--accent-bg);
+}
+
+.nav-search {
+  margin-left: 8px;
+}
+
+.dl-entry {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.dl-entry-badge {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  background: var(--accent);
+  color: #06130c;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 999px;
+  min-width: 16px;
+  height: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+}
+
+.main {
+  flex: 1;
+  padding-top: 24px;
+  padding-bottom: 60px;
+}
+
+.toast {
+  position: fixed;
+  top: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px 16px;
+  font-size: 13px;
+  color: var(--text);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  max-width: min(90vw, 480px);
+  text-align: center;
+}
+
+@media (max-width: 640px) {
+  .brand-name {
+    display: none;
+  }
+  .topbar-inner {
+    gap: 12px;
+  }
+  .nav-link {
+    padding: 8px 10px;
+  }
+}
+</style>

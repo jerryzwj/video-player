@@ -1,0 +1,56 @@
+import vue from '@vitejs/plugin-vue'
+import { defineConfig, type Plugin } from 'vite'
+import { URL } from 'node:url'
+
+/**
+ * 本地开发动态反代：浏览器直连采集源会被 CORS 拦截，统一走同源 `/proxy`。
+ * 查询参数 `src` 是源接口地址，其余参数原样拼到上游；生产部署换成同逻辑的 Cloudflare Worker。
+ */
+function devProxy(): Plugin {
+  return {
+    name: 'vod-dev-proxy',
+    configureServer(server) {
+      server.middlewares.use('/proxy', async (req, res) => {
+        try {
+          const u = new URL(req.url ?? '/', 'http://localhost')
+          const src = u.searchParams.get('src')
+          if (!src) {
+            res.statusCode = 400
+            res.end('missing src')
+            return
+          }
+          const rest = new URLSearchParams(u.searchParams)
+          rest.delete('src')
+          const sep = src.includes('?') ? '&' : '?'
+          const target = src + sep + rest.toString()
+          const origin = new URL(src).origin
+          const upstream = await fetch(target, {
+            headers: {
+              'User-Agent':
+                'Mozilla/5.0 (Linux; Android 9; BRAVIA 4K GB) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+              Referer: origin + '/'
+            }
+          })
+          res.setHeader('Access-Control-Allow-Origin', '*')
+          res.statusCode = upstream.status
+          const ct = upstream.headers.get('content-type')
+          if (ct) res.setHeader('Content-Type', ct)
+          const buf = Buffer.from(await upstream.arrayBuffer())
+          res.end(buf)
+        } catch (e) {
+          res.statusCode = 502
+          res.setHeader('Content-Type', 'application/json; charset=utf-8')
+          res.end(JSON.stringify({ code: 502, msg: e instanceof Error ? e.message : String(e) }))
+        }
+      })
+    }
+  }
+}
+
+export default defineConfig({
+  plugins: [vue(), devProxy()],
+  server: {
+    port: 28317,
+    host: true
+  }
+})
