@@ -1,8 +1,8 @@
 {
-  "versionCode": 56,
-  "versionName": "1.1.0",
-  "apkUrl": "https://github.com/jerryzwj/video-player/releases/download/tv-v1.1.0/video-player-androidtv-v1.1.0.apk",
-  "size": 4437335,
-  "md5": "72c38896c88da8d80b1e3d11b0f46d47",
-  "notes": "1. 设置页连点版本号 5 次可批量导入远程源清单（地址重复跳过、同名保留本地）\n2. 修复播放中返回桌面再打开丢失详情页、不能续播的问题\n3. 详情页收藏 / 下载 / 分享按钮高度统一对齐\n4. TV 大屏详情页改为左右分栏布局；播放器播放时常亮；全屏同页覆盖层复用不重新缓冲"
+  "versionCode": 57,
+  "versionName": "1.1.01",
+  "apkUrl": "https://github.com/jerryzwj/video-player/releases/download/tv-v1.1.01/video-player-androidtv-v1.1.01.apk",
+  "size": 4437639,
+  "md5": "abf3eb2ce9473a834988998aec334714",
+  "notes": "1. 搜索结果按标题关键词本地校验，过滤服务端宽松匹配带回的无关条目\n2. 修复播放中返回桌面再打开丢失详情页、不能续播的问题\n3. 详情页收藏 / 下载 / 分享按钮高度统一对齐\n4. TV 大屏详情页左右分栏；播放器播放时常亮；全屏覆盖层复用不重新缓冲"
 }

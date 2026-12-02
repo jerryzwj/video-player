@@ -124,6 +124,26 @@ object Api {
         else -> v.toString().trim()
     }
 
+    /**
+     * 搜索相关性兜底判断。
+     *
+     * 不少采集源服务端搜索很宽松：要么按单个字 LIKE（搜"万妖图录传"返回所有带"万"字的片），
+     * 要么干脆忽略关键词回首页列表。这里在本地再按标题校一遍：归一化后互相包含才算命中，
+     * 把服务端宽松带回的无关条目滤掉。关键词或标题为空时不拦截（交由列表本身展示）。
+     */
+    fun matchesKeyword(name: String, kw: String): Boolean {
+        val n = normalize(name)
+        val k = normalize(kw)
+        if (n.isEmpty() || k.isEmpty()) return true
+        if (n.contains(k)) return true
+        // 短标题（别名 / 简称）被完整关键词包含也保留，避免漏片；单字标题不参与反向包含
+        return k.contains(n) && n.length >= 2
+    }
+
+    /** 归一化：小写、去掉所有空白与标点（含中文标点），便于做包含比较 */
+    private fun normalize(s: String): String =
+        s.lowercase().replace(Regex("[\\s\\p{P}\\p{S}]+"), "")
+
     /** 图片防盗链常要 Referer，用采集接口的站点根 */
     fun baseOf(api: String): String = try {
         val u = java.net.URL(api)

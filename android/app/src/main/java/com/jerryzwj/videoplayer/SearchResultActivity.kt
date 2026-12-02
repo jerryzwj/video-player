@@ -127,16 +127,23 @@ class SearchResultActivity : Activity() {
         }
         page = res.page
         pageCount = res.pageCount
-        items.addAll(res.items)
+        // 本地按关键词校一遍：滤掉服务端宽松 / 忽略关键词带回的无关条目；跨页按 id 去重
+        val exist = items.mapTo(HashSet()) { it.id }
+        val fresh = res.items.filter { Api.matchesKeyword(it.name, keyword) && !exist.contains(it.id) }
+        items.addAll(fresh)
         total = items.size
         adapter?.notifyDataSetChanged()
         tvCount.text = if (items.isEmpty()) "" else "共 " + total + " 部"
-        if (items.isEmpty() && pg == 1) {
-            tvHint.visibility = View.VISIBLE
-            tvHint.text = "没搜到「" + keyword + "」，换个词试试，或去设置换一个采集源"
-        } else {
-            tvHint.visibility = View.GONE
-            if (pg == 1) rvResult.post { rvResult.requestFocus() }
+        when {
+            items.isNotEmpty() -> {
+                tvHint.visibility = View.GONE
+                if (pg == 1) rvResult.post { rvResult.requestFocus() }
+            }
+            pg < pageCount -> load(pg + 1) // 本页全被滤掉，继续翻下一页找
+            else -> {
+                tvHint.visibility = View.VISIBLE
+                tvHint.text = "没搜到「" + keyword + "」，换个词试试，或去设置换一个采集源"
+            }
         }
     }
 

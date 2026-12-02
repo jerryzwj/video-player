@@ -140,4 +140,22 @@ class ApiParseTest {
         // 全是没有片名的空条目：等同于没有缓存，别拿它去填界面
         assertNull(Api.parseCachedList("""{"list":[{"id":"1","name":""}]}"""))
     }
+
+    @Test
+    fun matchesKeywordFiltersLooseServerResults() {
+        // 标题完整包含关键词，命中
+        assertTrue(Api.matchesKeyword("万妖图录传", "万妖图录传"))
+        assertTrue(Api.matchesKeyword("《万妖图录传》第一季", "万妖图录传"))
+        // 去空格、标点、大小写后再比
+        assertTrue(Api.matchesKeyword(" 万 妖 图录传 ", "万妖图录传"))
+        assertTrue(Api.matchesKeyword("Heroes·X", "heroes x"))
+        // 服务端按单字宽松带回的无关条目，滤掉
+        assertFalse(Api.matchesKeyword("万字2007", "万妖图录传"))
+        assertFalse(Api.matchesKeyword("万人求极品女神", "万妖图录传"))
+        // 短别名（≥2 字）被完整关键词包含也保留；单字标题不参与反向包含
+        assertTrue(Api.matchesKeyword("万妖", "万妖图录传"))
+        assertFalse(Api.matchesKeyword("万", "万妖图录传"))
+        // 关键词为空时不拦截
+        assertTrue(Api.matchesKeyword("任意片名", ""))
+    }
 }
