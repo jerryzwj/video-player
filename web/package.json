@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc -b && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "deploy": "npm run build && wrangler pages deploy dist --project-name=jian-video-web --branch=main --commit-dirty=true"
   },
   "dependencies": {
     "hls.js": "^1.7.4",

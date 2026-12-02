@@ -38,5 +38,5 @@ jobs:
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          accountId: 89083da2d04e9ab767cc53474dd54ba2
           command: pages deploy web/dist --project-name=jian-video-web --branch=main
