@@ -11,8 +11,8 @@ android {
         applicationId = "com.jerryzwj.videoplayer"
         minSdk = 26
         targetSdk = 34
-        versionCode = 57
-        versionName = "1.1.01"
+        versionCode = 58
+        versionName = "1.1.02"
     }
 
     signingConfigs {

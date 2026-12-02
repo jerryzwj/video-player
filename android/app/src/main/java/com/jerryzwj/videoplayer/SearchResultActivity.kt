@@ -30,6 +30,16 @@ class SearchResultActivity : Activity() {
     private var loading = false
     private var total = 0
 
+    /** 连续几页都没滤到匹配项：超过就判定该源没搜到，停止翻页 */
+    private var consecutiveEmpty = 0
+
+    companion object {
+        /** 连续无匹配页数上限：超过即停，避免在不支持搜索的源上一页页翻到底 */
+        private const val MAX_EMPTY_PAGES = 2
+        /** 搜索最多翻几页的硬兜底，防止服务端分页异常导致无限加载 */
+        private const val MAX_PAGES = 5
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         applyOrientation()
@@ -53,7 +63,7 @@ class SearchResultActivity : Activity() {
         rvResult.setHasFixedSize(false)
 
         val a = DramaAdapter(items, api) { d -> openDrama(d) }
-        a.onNearEnd = { if (page < pageCount && !loading) load(page + 1) }
+        a.onNearEnd = { if (page < pageCount && page < MAX_PAGES && !loading) load(page + 1) }
         adapter = a
         rvResult.adapter = a
 
@@ -131,15 +141,18 @@ class SearchResultActivity : Activity() {
         val exist = items.mapTo(HashSet()) { it.id }
         val fresh = res.items.filter { Api.matchesKeyword(it.name, keyword) && !exist.contains(it.id) }
         items.addAll(fresh)
+        if (fresh.isNotEmpty()) consecutiveEmpty = 0 else consecutiveEmpty++
         total = items.size
         adapter?.notifyDataSetChanged()
         tvCount.text = if (items.isEmpty()) "" else "共 " + total + " 部"
+        // 连续几页都滤不到匹配就停止：不支持搜索的源只会一直回首页列表，不能把几千页翻一遍
+        val canMore = pg < pageCount && pg < MAX_PAGES && consecutiveEmpty < MAX_EMPTY_PAGES
         when {
             items.isNotEmpty() -> {
                 tvHint.visibility = View.GONE
                 if (pg == 1) rvResult.post { rvResult.requestFocus() }
             }
-            pg < pageCount -> load(pg + 1) // 本页全被滤掉，继续翻下一页找
+            canMore -> load(pg + 1)
             else -> {
                 tvHint.visibility = View.VISIBLE
                 tvHint.text = "没搜到「" + keyword + "」，换个词试试，或去设置换一个采集源"
@@ -150,6 +163,7 @@ class SearchResultActivity : Activity() {
     private fun itemCountReset() {
         page = 1
         pageCount = 1
+        consecutiveEmpty = 0
     }
 
     private fun openDrama(d: Api.Drama) {
