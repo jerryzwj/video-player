@@ -1,7 +1,7 @@
 import type { Source } from '../api/parse'
 import { state, addSource } from './state'
 
-/** 内置隐藏入口：连点设置按钮 5 次导入的远程源清单地址 */
+/** 内部使用的远程源清单地址 */
 export const REMOTE_LIST_URL = 'https://cj.winjun.qzz.io'
 
 /** 解析源集合 JSON（数组或 {sources|list|sites:[...]}），仅保留 https 接口 */

@@ -22,7 +22,7 @@ class SettingsActivity : Activity() {
     private lateinit var layItems: LinearLayout
     private lateinit var tvTip: TextView
 
-    /** 版本行连点计数：1.5 秒内点满 5 次触发远程源批量导入 */
+    /** 远程源批量导入触发计数 */
     private var versionClicks = 0
     private var versionLastAt = 0L
 
@@ -120,7 +120,7 @@ class SettingsActivity : Activity() {
         )
     }
 
-    /** 版本行隐藏入口：1.5 秒内连点 5 次，拉取远程清单批量导入本机 */
+    /** 触发远程清单批量导入本机 */
     private fun onVersionTap() {
         val now = SystemClock.elapsedRealtime()
         if (now - versionLastAt > 1500L) versionClicks = 0
@@ -223,7 +223,7 @@ class SettingsActivity : Activity() {
         /** 公开仓库地址：版本更新、源码都在这里 */
         const val REPO_URL = "https://github.com/jerryzwj/video-player"
 
-        /** 隐藏入口批量导入的远程源清单（JSON 快照） */
+        /** 内部批量导入的远程源清单（JSON 快照） */
         private const val REMOTE_SOURCE_URL = "https://cj.winjun.qzz.io"
     }
 }
