@@ -1,0 +1,177 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@android:color/black">
+
+    <androidx.media3.ui.PlayerView
+        android:id="@+id/player"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <!-- 暂停时浮出来的剧名条（跟控制条里的剧名重复时只留一个，这个是给全屏铺满时用的） -->
+    <TextView
+        android:id="@+id/tvTitle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|start"
+        android:layout_marginStart="30dp"
+        android:layout_marginTop="24dp"
+        android:background="@drawable/bg_overlay"
+        android:ellipsize="end"
+        android:maxLines="2"
+        android:maxWidth="760dp"
+        android:paddingStart="20dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="20dp"
+        android:paddingBottom="10dp"
+        android:textColor="#FFFFFFFF"
+        android:textSize="22sp"
+        android:visibility="gone" />
+
+    <!-- 加载转圈：缓冲时浮在画面中间，下面的文字跟着报当前网速 -->
+    <ProgressBar
+        android:id="@+id/pbLoad"
+        android:layout_width="46dp"
+        android:layout_height="46dp"
+        android:layout_gravity="center"
+        android:indeterminateTint="@color/tv_accent"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/tvLoad"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:layout_marginTop="86dp"
+        android:textColor="@color/tv_text"
+        android:textSize="15sp"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/tvError"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:background="@drawable/bg_overlay_dark"
+        android:paddingStart="28dp"
+        android:paddingTop="20dp"
+        android:paddingEnd="28dp"
+        android:paddingBottom="20dp"
+        android:textColor="#FFFFFFFF"
+        android:textSize="20sp"
+        android:visibility="gone" />
+
+    <!-- 手势提示：长按 3 倍速、左右滑动快退快进时浮在画面上方 -->
+    <TextView
+        android:id="@+id/tvHud"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginTop="72dp"
+        android:background="@drawable/bg_overlay_dark"
+        android:paddingStart="22dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="22dp"
+        android:paddingBottom="10dp"
+        android:textColor="@color/tv_text"
+        android:textSize="17sp"
+        android:visibility="gone" />
+
+    <!-- 自绘控制条：窄屏竖屏也放得下 —— 剧名+网速、进度条、时间 + 上集/播放暂停/下集/选集 -->
+    <LinearLayout
+        android:id="@+id/layCtl"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:layout_marginStart="16dp"
+        android:layout_marginEnd="16dp"
+        android:layout_marginBottom="16dp"
+        android:background="@drawable/bg_overlay_dark"
+        android:orientation="vertical"
+        android:paddingStart="14dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="10dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/tvName"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/tv_text"
+                android:textSize="16sp" />
+
+            <TextView
+                android:id="@+id/tvSpeed"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:textColor="@color/tv_text_sub"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <androidx.media3.ui.DefaultTimeBar
+            android:id="@+id/timeBar"
+            android:layout_width="match_parent"
+            android:layout_height="28dp"
+            android:focusable="true"
+            app:bar_height="4dp"
+            app:buffered_color="#55FFFFFF"
+            app:played_color="@color/tv_accent"
+            app:scrubber_color="@color/tv_accent"
+            app:scrubber_dragged_size="18dp"
+            app:scrubber_enabled_size="14dp"
+            app:unplayed_color="#33FFFFFF" />
+
+        <!-- 时间单独一行，左边对齐 -->
+        <TextView
+            android:id="@+id/tvTime"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:maxLines="1"
+            android:textColor="@color/tv_text_sub"
+            android:textSize="13sp" />
+
+        <!-- 按钮单独一行：上集 / 播放暂停 / 下集 / 选集，窄屏均分整行，每颗都够大 -->
+        <LinearLayout
+            android:id="@+id/layBtns2"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:gravity="start|center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/btnPrev"
+                style="@style/TvCtlBtn"
+                android:text="上集" />
+
+            <TextView
+                android:id="@+id/btnPlay"
+                style="@style/TvCtlBtn"
+                android:text="暂停" />
+
+            <TextView
+                android:id="@+id/btnNext"
+                style="@style/TvCtlBtn"
+                android:text="下集" />
+
+            <TextView
+                android:id="@+id/btnList"
+                style="@style/TvCtlBtn"
+                android:text="选集" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

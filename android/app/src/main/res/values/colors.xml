@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="tv_bg">#FF101418</color>
+    <color name="tv_card">#FF1B2228</color>
+    <color name="tv_card_focus">#FF22303A</color>
+    <color name="tv_accent">#FF34C759</color>
+    <color name="tv_text">#FFE8EDF2</color>
+    <color name="tv_text_sub">#FF8A97A5</color>
+    <color name="tv_line">#FF2A3540</color>
+</resources>

@@ -1,0 +1,157 @@
+package com.jerryzwj.videoplayer
+
+import android.app.Activity
+import android.content.Intent
+import android.os.Bundle
+import android.view.View
+import android.widget.TextView
+import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+
+/**
+ * 搜索结果页（二级页面）：搜索页提交关键词后单独开这一页，结果直接铺成海报网格，
+ * 不再把主页列表换成搜索结果再退回来。
+ *
+ * 点某个结果进选集页，走的是和主页完全一样的数据链路（列表接口已带回线路，进详情不用再请求）。
+ */
+class SearchResultActivity : Activity() {
+
+    private lateinit var rvResult: RecyclerView
+    private lateinit var tvCount: TextView
+    private lateinit var tvKw: TextView
+    private lateinit var tvHint: TextView
+
+    private val items = ArrayList<Api.Drama>()
+    private var adapter: DramaAdapter? = null
+    private var api = ""
+    private var keyword = ""
+    private var page = 1
+    private var pageCount = 1
+    private var loading = false
+    private var total = 0
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        applyOrientation()
+        applyImmersive()
+        setContentView(R.layout.activity_search_result)
+        applyPhonePadding()
+
+        api = intent.getStringExtra("api").orEmpty()
+        keyword = intent.getStringExtra("keyword").orEmpty().trim()
+
+        rvResult = findViewById(R.id.rvResult)
+        tvCount = findViewById(R.id.tvCount)
+        tvKw = findViewById(R.id.tvKw)
+        tvHint = findViewById(R.id.tvHint)
+
+        findViewById<TextView>(R.id.btnBack).setOnClickListener { finish() }
+        tvKw.text = if (keyword.isEmpty()) "" else "关键词：" + keyword
+
+        rvResult.layoutManager = GridLayoutManager(this, span())
+        rvResult.itemAnimator = null
+        rvResult.setHasFixedSize(false)
+
+        val a = DramaAdapter(items, api) { d -> openDrama(d) }
+        a.onNearEnd = { if (page < pageCount && !loading) load(page + 1) }
+        adapter = a
+        rvResult.adapter = a
+
+        if (keyword.isEmpty()) {
+            tvHint.visibility = View.VISIBLE
+            tvHint.text = "没有关键词，返回上一页重新搜一下"
+        } else if (api.isEmpty()) {
+            tvHint.visibility = View.VISIBLE
+            tvHint.text = "还没有采集源，请先在采集源里添加"
+        } else {
+            tvHint.visibility = View.VISIBLE
+            tvHint.text = "正在搜索…"
+            load(1)
+        }
+    }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    /** 列数跟主页一致：手机竖屏 3 列，电视 4~5 列 */
+    private fun span(): Int {
+        val w = resources.configuration.screenWidthDp
+        if (UiMode.isPhoneNow(this)) {
+            return when {
+                w >= 900 -> 5
+                w >= 600 -> 4
+                else -> 3
+            }
+        }
+        return when {
+            w >= 1000 -> 6
+            w >= 720 -> 5
+            else -> 4
+        }
+    }
+
+    private fun load(pg: Int) {
+        if (loading || api.isEmpty()) return
+        loading = true
+        if (pg == 1) {
+            items.clear()
+            adapter?.notifyDataSetChanged()
+            tvHint.visibility = View.VISIBLE
+            tvHint.text = "正在搜索…"
+        }
+        val a = api
+        val kw = keyword
+        Thread {
+            val r = try {
+                Result.success(Api.list(a, pg, "", kw))
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+            runOnUiThread { if (!isFinishing) onLoaded(pg, r) }
+        }.start()
+    }
+
+    private fun onLoaded(pg: Int, r: Result<Api.ListResult>) {
+        loading = false
+        val res = r.getOrNull()
+        if (res == null) {
+            val why = r.exceptionOrNull()?.message.orEmpty()
+            tvHint.visibility = View.VISIBLE
+            tvHint.text = "搜不出来：" + why.ifEmpty { "网络错误" } +
+                "\n点这里再试一次"
+            tvHint.isClickable = true
+            tvHint.setOnClickListener {
+                itemCountReset()
+                load(1)
+            }
+            return
+        }
+        page = res.page
+        pageCount = res.pageCount
+        items.addAll(res.items)
+        total = items.size
+        adapter?.notifyDataSetChanged()
+        tvCount.text = if (items.isEmpty()) "" else "共 " + total + " 部"
+        if (items.isEmpty() && pg == 1) {
+            tvHint.visibility = View.VISIBLE
+            tvHint.text = "没搜到「" + keyword + "」，换个词试试，或去设置换一个采集源"
+        } else {
+            tvHint.visibility = View.GONE
+            if (pg == 1) rvResult.post { rvResult.requestFocus() }
+        }
+    }
+
+    private fun itemCountReset() {
+        page = 1
+        pageCount = 1
+    }
+
+    private fun openDrama(d: Api.Drama) {
+        DetailCache.put(d.id, d.lines)
+        val i = Intent(this, EpisodesActivity::class.java)
+        i.putExtra("api", api)
+        i.putExtra("ids", d.id)
+        i.putExtra("title", d.name)
+        i.putExtra("pic", d.pic)
+        startActivity(i)
+    }
+}

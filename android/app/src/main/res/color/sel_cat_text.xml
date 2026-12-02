@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 焦点或被选中（绿底）时都用白字，未选中是灰字 -->
+    <item android:state_focused="true" android:color="#FFFFFFFF" />
+    <item android:state_selected="true" android:color="#FFFFFFFF" />
+    <item android:color="@color/tv_text_sub" />
+</selector>

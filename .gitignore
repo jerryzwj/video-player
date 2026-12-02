@@ -1,0 +1,25 @@
+# Gradle / 构建产物
+android/.gradle/
+android/app/build/
+build/
+*.iml
+.idea/
+
+# 本机 SDK 路径（按机器配置，不入库）
+android/local.properties
+
+# 本机签名 keystore（不入库）
+*.keystore
+*.jks
+
+# 打包成品不进源码仓库：安装包只走 GitHub Release 资产
+*.apk
+*.aab
+
+# 早期残留的源快照清单（合规：App 不内置任何源，源由用户自行添加）
+android/update/caiji-tvbox
+
+# 系统/临时
+.DS_Store
+Thumbs.db
+*.log

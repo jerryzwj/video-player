@@ -1,0 +1,599 @@
+package com.jerryzwj.videoplayer
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.text.TextUtils
+import android.util.TypedValue
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.DefaultTimeBar
+import androidx.media3.ui.PlayerView
+import androidx.media3.ui.TimeBar
+import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+
+/**
+ * 选集页：播放列表一般已由列表页解析好放在内存缓存里，直接铺出来；
+ * 缓存没命中（比如进程被回收）才回退到再请求一次 ac=detail。
+ *
+ * 点一集弹「播放 / 下载」：播放不跳浏览器、不跳第三方 App；下载直接进队列，
+ * 队列可以随时追加，正在下的不受影响，进度去「下载」页看。
+ */
+class EpisodesActivity : Activity() {
+
+    private lateinit var tvTitle: TextView
+    private lateinit var tvTip: TextView
+    private lateinit var layLines: LinearLayout
+    private lateinit var rvEpisodes: RecyclerView
+    private lateinit var btnQueue: TextView
+    private lateinit var ivCover: android.widget.ImageView
+    private lateinit var tvMeta: TextView
+    private lateinit var tvActors: TextView
+    private lateinit var tvIntro: TextView
+
+    /** 简介全文与展开状态：默认两行，点一下看全 */
+    private var introFull = ""
+    private var introExpanded = false
+
+    /** 选集是否来自缓存（缓存只有线路、没有简介，所以详情请求照旧要发） */
+    private var fromCache = false
+
+    private var api = ""
+    private var ids = ""
+    private var title = ""
+    private var pic = ""
+    private var lines: List<Api.Line> = emptyList()
+    private lateinit var btnFav: TextView
+    private lateinit var shelf: Shelf
+
+    private var pendingName = ""
+    private var pendingUrl = ""
+    private var epDlg: AlertDialog? = null
+
+    /** 当前这条线路的集数：播放页要整份带走，才能上下集和自动连播 */
+    private var curEps: List<Api.Episode> = emptyList()
+
+    /** 从历史记录点进来时想直接播的那一集：解析完线路就自动跳过去，只跳一次 */
+    private var resumeEp = ""
+
+    /** 历史里存的直链：详情解析不出来时用它直接开播，别让用户干瞪眼 */
+    private var fallbackUrl = ""
+
+    // —— 内嵌播放器 ——
+    private var player: ExoPlayer? = null
+    private lateinit var playerView: PlayerView
+    private lateinit var pbLoad2: ProgressBar
+    private lateinit var tvError2: TextView
+    private lateinit var layCtl2: LinearLayout
+    private lateinit var btnPlay2: TextView
+    private lateinit var btnFull: TextView
+    private lateinit var timeBar2: DefaultTimeBar
+    private lateinit var tvTime2: TextView
+
+    /** 当前内嵌播放的集索引，-1 表示没在播 */
+    private var curPlayIdx = -1
+    /** 整条线路是否已经自动起播过一次，避免缓存铺一遍、详情回来又起播一遍 */
+    private var autoPlayed = false
+    private var pendingSeek = 0L
+    private var wasPlaying = false
+    private var scrubbing2 = false
+    private var lastSaveAt = 0L
+
+    private val ui = Handler(Looper.getMainLooper())
+
+    private val tick2 = object : Runnable {
+        override fun run() {
+            if (isFinishing || isDestroyed) return
+            refreshCtl2()
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastSaveAt >= 5000L) {
+                lastSaveAt = now
+                saveProgress2()
+            }
+            ui.postDelayed(this, 500)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        applyOrientation()
+        applyImmersive()
+        setContentView(R.layout.activity_episodes)
+        applyPhonePadding()
+
+        tvTitle = findViewById(R.id.tvTitle)
+        tvTip = findViewById(R.id.tvTip)
+        layLines = findViewById(R.id.layLines)
+        rvEpisodes = findViewById(R.id.rvEpisodes)
+        btnQueue = findViewById(R.id.btnDown)
+        rvEpisodes.layoutManager = GridLayoutManager(this, epsSpan())
+        rvEpisodes.itemAnimator = null
+        ivCover = findViewById(R.id.ivCover)
+        tvMeta = findViewById(R.id.tvMeta)
+        tvActors = findViewById(R.id.tvActors)
+        tvIntro = findViewById(R.id.tvIntro)
+        tvIntro.setOnClickListener {
+            if (introFull.isEmpty()) return@setOnClickListener
+            introExpanded = !introExpanded
+            if (introExpanded) {
+                tvIntro.maxLines = 1000
+                tvIntro.ellipsize = null
+            } else {
+                tvIntro.maxLines = 2
+                tvIntro.ellipsize = TextUtils.TruncateAt.END
+            }
+        }
+
+        api = intent.getStringExtra("api").orEmpty()
+        ids = intent.getStringExtra("ids").orEmpty()
+        pic = intent.getStringExtra("pic").orEmpty()
+        title = intent.getStringExtra("title").orEmpty()
+        resumeEp = intent.getStringExtra("resumeEp").orEmpty()
+        fallbackUrl = intent.getStringExtra("url").orEmpty()
+        tvTitle.text = title
+
+        // TV 横屏空间大，封面和标题都放大；手机上收窄，字号小一点好放两行
+        if (UiMode.isPhoneNow(this)) {
+            ivCover.layoutParams = ivCover.layoutParams.apply { width = dp(82); height = dp(112) }
+            tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
+        } else {
+            ivCover.layoutParams = ivCover.layoutParams.apply { width = dp(130); height = dp(176) }
+            tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
+        }
+        if (pic.isNotEmpty()) {
+            // 封面走同一套内存 + 磁盘缓存，回来不再重新下载
+            ImageCache.load(Api.absolute(pic, api), Api.baseOf(api), ivCover)
+        } else {
+            ivCover.visibility = android.view.View.GONE
+        }
+
+        shelf = Shelf(this)
+        btnFav = findViewById(R.id.btnFav)
+        renderFav()
+        btnFav.setOnClickListener {
+            if (ids.isEmpty()) return@setOnClickListener
+            val now = shelf.toggleFav(FavItem(ids, title, pic, api))
+            renderFav()
+            tvTip.text = if (now) "已收藏「$title」" else "已取消收藏"
+        }
+        btnFav.nextFocusDownId = R.id.rvEpisodes
+        rvEpisodes.nextFocusUpId = R.id.btnFav
+
+        btnQueue.setOnClickListener { openQueue() }
+
+        // —— 内嵌播放器控件 ——
+        playerView = findViewById(R.id.playerView)
+        pbLoad2 = findViewById(R.id.pbLoad2)
+        tvError2 = findViewById(R.id.tvError2)
+        layCtl2 = findViewById(R.id.layCtl2)
+        btnPlay2 = findViewById(R.id.btnPlay2)
+        btnFull = findViewById(R.id.btnFull)
+        timeBar2 = findViewById(R.id.timeBar2)
+        tvTime2 = findViewById(R.id.tvTime2)
+
+        playerView.setUseController(false)
+        timeBar2.setKeyTimeIncrement(10_000L)
+        timeBar2.addListener(object : TimeBar.OnScrubListener {
+            override fun onScrubStart(timeBar: TimeBar, position: Long) { scrubbing2 = true }
+            override fun onScrubMove(timeBar: TimeBar, position: Long) {
+                tvTime2.text = fmt(position) + "/" + fmt(player?.duration ?: 0)
+            }
+            override fun onScrubStop(timeBar: TimeBar, position: Long, canceled: Boolean) {
+                scrubbing2 = false
+                if (!canceled) player?.seekTo(position)
+            }
+        })
+
+        btnPlay2.setOnClickListener {
+            val p = player ?: return@setOnClickListener
+            if (p.isPlaying) p.pause() else p.play()
+        }
+        btnFull.setOnClickListener { launchFullscreen() }
+        findViewById<TextView>(R.id.btnShare).setOnClickListener { shareCurrent() }
+
+        // 播放器按 16:9 折算高度，避免竖屏被压扁
+        findViewById<View>(R.id.playerBox).post {
+            val box = findViewById<View>(R.id.playerBox)
+            val w = box.width
+            if (w > 0) box.layoutParams = box.layoutParams.apply { height = w * 9 / 16 }
+        }
+
+        buildPlayer()
+
+        // 选集快、简介慢：缓存命中就先铺选集，简介照旧后台补一次，不影响点播
+        val cached = DetailCache.get(ids)
+        if (cached != null && cached.isNotEmpty()) {
+            fromCache = true
+            lines = cached
+            renderLines()
+            showLine(0)
+        } else {
+            tvTip.text = "正在解析播放地址…"
+        }
+        Thread {
+            val r = try {
+                Result.success(Api.detail(api, ids))
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+            runOnUiThread { if (!isFinishing) onDetail(r) }
+        }.start()
+    }
+
+    // —— 内嵌播放器：构建 / 刷新 / 存进度 ——
+
+    private fun buildPlayer() {
+        player?.release()
+        val client = Http.okHttp.newBuilder().addInterceptor(SpeedInterceptor()).build()
+        val ds = OkHttpDataSource.Factory(client).setUserAgent(Http.UA)
+        val p = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(ds))
+            .build()
+        player = p
+        playerView.player = p
+        p.addListener(object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                pbLoad2.visibility = View.GONE
+                tvError2.text = "播放失败：" + error.errorCodeName
+                tvError2.visibility = View.VISIBLE
+            }
+
+            override fun onPlaybackStateChanged(state: Int) {
+                when (state) {
+                    Player.STATE_BUFFERING -> pbLoad2.visibility = View.VISIBLE
+                    Player.STATE_READY -> {
+                        pbLoad2.visibility = View.GONE
+                        tvError2.visibility = View.GONE
+                        if (pendingSeek > 0) {
+                            val at = pendingSeek
+                            pendingSeek = 0
+                            p.seekTo(at)
+                        }
+                    }
+                    Player.STATE_ENDED -> {
+                        pbLoad2.visibility = View.GONE
+                        // 一集放完自动接下一集
+                        if (curPlayIdx + 1 < curEps.size) playEp(curPlayIdx + 1)
+                    }
+                    else -> pbLoad2.visibility = View.GONE
+                }
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) = refreshCtl2()
+        })
+    }
+
+    private fun refreshCtl2() {
+        val p = player ?: return
+        val dur = p.duration
+        if (dur > 0) {
+            timeBar2.setDuration(dur)
+            if (!scrubbing2) {
+                timeBar2.setPosition(p.currentPosition.coerceAtMost(dur))
+                tvTime2.text = fmt(p.currentPosition) + "/" + fmt(dur)
+            }
+            timeBar2.setBufferedPosition(p.bufferedPosition)
+        } else {
+            tvTime2.text = "--:--/--:--"
+        }
+        btnPlay2.text = if (p.isPlaying) "暂停" else "播放"
+    }
+
+    private fun saveProgress2() {
+        try {
+            val p = player ?: return
+            val ep = curEps.getOrNull(curPlayIdx) ?: return
+            val pos = p.currentPosition
+            if (pos <= 0) return
+            shelf.saveProgress(ids, ep.name, ep.url, pos, if (p.duration > 0) p.duration else 0L)
+        } catch (e: Exception) {
+            // 存进度失败不影响播放
+        }
+    }
+
+    /** 新的一集写进历史；同一集已有进度就带过去，别被新记录冲掉 */
+    private fun addHistory(ep: Api.Episode) {
+        try {
+            val old = shelf.history().firstOrNull { it.ids == ids && it.ep == ep.name }
+            shelf.addHistory(
+                HistoryItem(
+                    title, ep.name, ep.url, api, ids, pic, System.currentTimeMillis(),
+                    old?.posMs ?: 0L, old?.durMs ?: 0L
+                )
+            )
+        } catch (e: Exception) {
+            // 历史写失败不挡播放
+        }
+    }
+
+    private fun fmt(ms: Long): String {
+        if (ms <= 0) return "00:00"
+        val total = ms / 1000
+        val h = total / 3600
+        val m = (total % 3600) / 60
+        val s = total % 60
+        return if (h > 0) String.format("%d:%02d:%02d", h, m, s)
+        else String.format("%02d:%02d", m, s)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        ui.post(tick2)
+        // 进后台前在播的，回来接着播；本来手动暂停的不强行拉起
+        if (wasPlaying) player?.play()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        saveProgress2()
+        ui.removeCallbacks(tick2)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        wasPlaying = player?.isPlaying == true
+        player?.pause()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        ui.removeCallbacks(tick2)
+        player?.release()
+        player = null
+    }
+
+    /** 剧情简介默认两行，点一下展开全文、再点收起 */
+    private fun renderIntro(d: Api.DetailResult) {
+        tvMeta.text = d.meta
+        tvMeta.visibility = if (d.meta.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
+        tvActors.text = if (d.actors.isEmpty()) "" else "主演 " + d.actors
+        tvActors.visibility = if (d.actors.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
+        introFull = d.intro
+        if (d.intro.isEmpty()) {
+            tvIntro.visibility = android.view.View.GONE
+            return
+        }
+        introExpanded = false
+        tvIntro.maxLines = 2
+        tvIntro.ellipsize = TextUtils.TruncateAt.END
+        tvIntro.text = d.intro
+        tvIntro.visibility = android.view.View.VISIBLE
+    }
+
+    private fun renderFav() {
+        btnFav.text = if (ids.isNotEmpty() && shelf.isFav(ids)) "★ 已收藏" else "☆ 收藏"
+        btnFav.visibility = if (ids.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
+    }
+
+    private fun epsSpan(): Int {
+        val w = resources.configuration.screenWidthDp
+        if (UiMode.isPhoneNow(this)) {
+            // 手机竖屏一屏 4~5 颗，每颗 70dp 上下，手指点得准
+            return if (w >= 600) 5 else 4
+        }
+        return ((w - 64) / 132).coerceIn(4, 8)
+    }
+
+    private fun onDetail(r: Result<Api.DetailResult>) {
+        val d = r.getOrNull()
+        if (d != null) renderIntro(d)
+        // 选集已经用缓存铺好了：这里只要简介，别重复铺一遍
+        if (fromCache) return
+        if (d == null || d.lines.isEmpty()) {
+            // 详情拉不到但历史里留着直链：先把那一集播了，别让用户卡在这
+            if (fallbackUrl.isNotEmpty() && resumeEp.isNotEmpty()) {
+                curEps = listOf(Api.Episode(resumeEp, fallbackUrl))
+                autoPlayed = true
+                playEp(0)
+                return
+            }
+            tvTip.text = "没有解析到可播放的地址：" +
+                (r.exceptionOrNull()?.message ?: "这个源没返回播放列表")
+            return
+        }
+        lines = d.lines
+        renderLines()
+        showLine(0)
+    }
+
+    private fun renderLines() {
+        layLines.removeAllViews()
+        if (lines.size <= 1) return
+        for ((i, line) in lines.withIndex()) {
+            val btn = TextView(this).apply {
+                text = line.name
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+                setTextColor(resources.getColorStateList(R.color.sel_button_text, theme))
+                setBackgroundResource(R.drawable.sel_button)
+                isFocusable = true
+                isClickable = true
+                setPadding(dp(20), dp(9), dp(20), dp(9))
+                setOnClickListener { showLine(i) }
+            }
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(14) }
+            layLines.addView(btn, lp)
+        }
+    }
+
+    private fun showLine(idx: Int) {
+        val line = lines.getOrNull(idx) ?: return
+        val eps = Api.playableOf(line)
+        if (eps.isEmpty()) {
+            tvTip.text = "「${line.name}」这条线路没有可用链接"
+            return
+        }
+        tvTip.text = "共 " + eps.size + " 集 · 点一集选择播放或下载"
+        curEps = eps
+        rvEpisodes.adapter = EpisodeAdapter(eps) { ep -> askPlayOrDownload(ep) }
+        rvEpisodes.post { rvEpisodes.requestFocus() }
+
+        // 进页自动起播：优先续播上次那一集，没有记录就播第一集；整条线路只自动起播一次
+        val startIdx = if (resumeEp.isNotEmpty()) {
+            val hit = eps.indexOfFirst { it.name == resumeEp }
+            resumeEp = ""
+            if (hit >= 0) hit else 0
+        } else 0
+        if (!autoPlayed) {
+            autoPlayed = true
+            rvEpisodes.post { if (!isFinishing) playEp(startIdx) }
+        }
+    }
+
+    /** 点集数：弹两选一，播放 或 加入下载队列 */
+    private fun askPlayOrDownload(ep: Api.Episode) {
+        if (epDlg?.isShowing == true) return
+        val dlg = Dialogs.list(
+            this,
+            if (title.isEmpty()) ep.name else title + " · " + ep.name,
+            listOf("播放", "下载"),
+            -1,
+            "取消",
+            onPick = { which ->
+                if (which == 0) {
+                    val idx = curEps.indexOfFirst { it.url == ep.url }
+                    if (idx >= 0) playEp(idx)
+                } else {
+                    queueDownload(ep)
+                }
+            }
+        )
+        epDlg = dlg
+        dlg.setOnDismissListener { epDlg = null }
+    }
+
+    /** 在内嵌播放器里播第 idx 集 */
+    private fun playEp(idx: Int) {
+        val ep = curEps.getOrNull(idx) ?: return
+        curPlayIdx = idx
+        val p = player ?: return
+        pendingSeek = try {
+            shelf.progressOf(ids, ep.name)
+        } catch (ex: Exception) {
+            0L
+        }
+        tvError2.visibility = View.GONE
+        p.setMediaItem(MediaItem.fromUri(ep.url))
+        p.prepare()
+        p.playWhenReady = true
+        addHistory(ep)
+        (rvEpisodes.adapter as? EpisodeAdapter)?.setCurrent(idx)
+    }
+
+    /** 拉起全屏沉浸播放器（保留完整手势 / 倍速 / 上下集） */
+    private fun launchFullscreen() {
+        val ep = curEps.getOrNull(curPlayIdx) ?: curEps.firstOrNull() ?: return
+        val i = Intent(this, PlayerActivity::class.java)
+        i.putExtra("url", ep.url)
+        i.putExtra("name", title)
+        i.putExtra("ep", ep.name)
+        i.putExtra("api", api)
+        i.putExtra("ids", ids)
+        i.putExtra("pic", pic)
+        val idx = curEps.indexOfFirst { it.url == ep.url }
+        if (curEps.size > 1 && idx >= 0) {
+            val list = ArrayList<String>(curEps.size)
+            curEps.forEach { list.add(it.name + "\u0001" + it.url) }
+            i.putStringArrayListExtra("eps", list)
+            i.putExtra("epIdx", idx)
+        }
+        startActivity(i)
+    }
+
+    /** 分享当前集：系统转发标题 + 直链 */
+    private fun shareCurrent() {
+        val ep = curEps.getOrNull(curPlayIdx) ?: curEps.firstOrNull() ?: return
+        val text = buildString {
+            if (title.isNotEmpty()) append(title).append("\n")
+            append(ep.name).append("\n").append(ep.url)
+        }
+        val i = Intent(Intent.ACTION_SEND).setType("text/plain")
+            .putExtra(Intent.EXTRA_TEXT, text)
+        try {
+            startActivity(Intent.createChooser(i, "分享"))
+        } catch (e: Exception) {
+            tvTip.text = "没有可处理分享的应用"
+        }
+    }
+
+    private fun queueDownload(ep: Api.Episode) {
+        if (SafDir.uri(this) == null) {
+            pendingName = ep.name
+            pendingUrl = ep.url
+            tvTip.text = "先选一个保存目录"
+            pickDir()
+            return
+        }
+        addToQueue(ep.name, ep.url)
+    }
+
+    private fun addToQueue(name: String, url: String) {
+        TvDown.add(this, title, name, url)
+        tvTip.text = "已加入下载队列：" + name + "（当前 " + TvDown.running() + " 个在跑，进度去「下载」页看）"
+    }
+
+    private fun openQueue() {
+        startActivity(Intent(this, DownloadActivity::class.java))
+    }
+
+    private fun pickDir() {
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            addFlags(Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)
+        }
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(i, REQ_DIR)
+        } catch (e: Exception) {
+            pendingName = ""
+            pendingUrl = ""
+            tvTip.text = "这台设备没有文件选择器，选不了目录"
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_DIR) return
+        val u = data?.data
+        if (resultCode == RESULT_OK && u != null) {
+            SafDir.keepPermission(this, u)
+            SafDir.save(this, u)
+            tvTip.text = "保存到：" + SafDir.label(this)
+            if (pendingUrl.isNotEmpty()) {
+                val n = pendingName
+                val url = pendingUrl
+                pendingName = ""
+                pendingUrl = ""
+                addToQueue(n, url)
+            }
+        } else {
+            pendingName = ""
+            pendingUrl = ""
+            tvTip.text = "没选目录，暂时不能下载"
+        }
+    }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    companion object {
+        private const val REQ_DIR = 21
+    }
+}

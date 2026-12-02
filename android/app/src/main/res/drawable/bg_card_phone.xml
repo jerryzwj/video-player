@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 手机竖屏剧集卡：纯圆角底，配合 clipToOutline 把海报一起裁成同一个圆角 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@color/tv_card" />
+    <corners android:radius="12dp" />
+</shape>
