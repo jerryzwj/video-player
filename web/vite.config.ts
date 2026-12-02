@@ -1,5 +1,6 @@
 import vue from '@vitejs/plugin-vue'
 import { defineConfig, type Plugin } from 'vite'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { URL } from 'node:url'
 
 /**
@@ -47,8 +48,20 @@ function devProxy(): Plugin {
   }
 }
 
+/** 构建结束后把生产反代 Worker 写入产物根，作为 Pages 高级模式 `_worker.js` */
+function emitPagesWorker(): Plugin {
+  return {
+    name: 'emit-pages-worker',
+    closeBundle() {
+      const src = new URL('./worker/worker.js', import.meta.url)
+      const dest = new URL('./dist/_worker.js', import.meta.url)
+      writeFileSync(dest, readFileSync(src))
+    }
+  }
+}
+
 export default defineConfig({
-  plugins: [vue(), devProxy()],
+  plugins: [vue(), devProxy(), emitPagesWorker()],
   server: {
     port: 28317,
     host: true

@@ -37,9 +37,8 @@ npm run preview  # 预览生产构建
 ```
 web/
 ├── index.html
-├── vite.config.ts          # dev 动态反代中间件 /proxy
-├── functions/proxy.js       # Cloudflare Pages Functions 反代 /proxy
-├── worker/worker.js         # 独立 Cloudflare Worker 反代备选（同 dev 逻辑）
+├── vite.config.ts          # dev 反代中间件；构建时复制 worker 为 dist/_worker.js
+├── worker/worker.js         # 生产反代（Pages 高级模式 _worker.js / 独立 Worker 复用）
 └── src/
     ├── main.ts / App.vue / router.ts
     ├── api/                # 协议解析、取数客户端
@@ -59,8 +58,8 @@ web/
 ```
 
 - **本地开发**：`vite.config.ts` 内的中间件动态转发，补 `Access-Control-Allow-Origin: *`。
-- **Cloudflare Pages（推荐）**：静态产物 `web/dist` 直接托管；`web/functions/proxy.js` 自动作为 `/proxy` 路由。仓库根 `.github/workflows/deploy-web.yml` 在推送到 `main` 后用 Wrangler Action 部署到 Pages 项目 `jian-video-web`。
-- **独立 Worker（备选）**：用 `worker/worker.js`，静态资源挂 ASSETS binding。
+- **Cloudflare Pages（推荐）**：静态产物 `web/dist` 托管；构建时自动在产物根生成 `_worker.js`（高级模式），处理 `/proxy` 反代，其余请求经 `env.ASSETS` 回退静态资源。仓库根 `.github/workflows/deploy-web.yml` 在推送 `main` 后用 Wrangler Action 部署到 Pages 项目 `jian-video-web`。
+- **独立 Worker（备选）**：直接用 `worker/worker.js`，静态资源挂 ASSETS binding。
 
 ### Pages 首次部署（二选一）
 
@@ -73,7 +72,7 @@ web/
 **方式 B：控制台连接 Git（无需配 Secrets）**
 1. Cloudflare 控制台 → `Workers & Pages → Create → Pages → Connect to Git`，选 video-player 仓库。
 2. 构建命令：`cd web && npm ci && npm run build`；输出目录：`web/dist`。
-3. `web/functions/proxy.js` 会被自动识别为 Functions 路由。
+3. 构建产物内的 `_worker.js` 随站点一起部署，承担 `/proxy` 反代。
 
 ## 存储边界
 
