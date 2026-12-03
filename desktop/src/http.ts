@@ -24,22 +24,45 @@ export function registerRoutes(app: express.Express): void {
         return
       }
       const origin = new URL(src).origin
-      const upstream = await fetch(src, {
-        redirect: 'follow',
-        headers: { Referer: origin, 'User-Agent': 'Mozilla/5.0' }
-      })
+
+      // 上游请求加超时，避免挂起占用连接
+      const ctrl = new AbortController()
+      const timer = setTimeout(() => ctrl.abort(), 15_000)
+      let upstream: Awaited<ReturnType<typeof fetch>>
+      try {
+        upstream = await fetch(src, {
+          redirect: 'follow',
+          headers: { Referer: origin, 'User-Agent': 'Mozilla/5.0' },
+          signal: ctrl.signal
+        })
+      } catch {
+        clearTimeout(timer)
+        res.status(502).json({ error: '上游请求失败或超时' })
+        return
+      }
+      clearTimeout(timer)
+
+      const ct = upstream.headers.get('content-type') || ''
+      const isM3u8 = /mpegurl|m3u8/i.test(ct) || /\.m3u8(\?|#|$)/i.test(src)
+      const isMedia =
+        /\.(ts|m2t|m2ts|mp4|m4v|mov|mkv|flv|f4v)(\?|#|$)/i.test(src) ||
+        /mp2t|mp4|matroska|x-matroska/i.test(ct)
+
       res.status(upstream.status)
-      const ct = upstream.headers.get('content-type')
       if (ct) res.setHeader('content-type', ct)
 
-      const isM3u8 = /mpegurl|m3u8/i.test(ct || '') || /\.m3u8(\?|#|$)/i.test(src)
       if (isM3u8) {
-        // 播放列表：原样透传文本，由前端按上游清单地址解析相对分片，避免代理路径被二次拼接到上游域名导致 404
+        // 播放列表：原样透传文本，由前端按上游清单地址解析相对分片；清单可变，不缓存
+        res.setHeader('Cache-Control', 'no-cache')
         const text = await upstream.text()
         res.setHeader('content-type', 'application/vnd.apple.mpegurl')
         res.send(text)
         return
       }
+
+      // 媒体分片：URL 含日期/哈希、内容不可变，允许 CF 边缘缓存，避免每片重复回源
+      if (isMedia) res.setHeader('Cache-Control', 'public, max-age=3600')
+      else res.setHeader('Cache-Control', 'no-store')
 
       const body = upstream.body
       if (!body) {

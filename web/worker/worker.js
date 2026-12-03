@@ -63,13 +63,25 @@ export default {
 
       try {
         const upstream = await upstreamFetch(target)
-        const body = await upstream.arrayBuffer()
-        return new Response(body, {
+        const ct = upstream.headers.get('content-type') || ''
+        const isM3u8 = /mpegurl|m3u8/i.test(ct) || /\.m3u8(\?|#|$)/i.test(target)
+        const isMedia =
+          /\.(ts|m2t|m2ts|mp4|m4v|mov|mkv|flv|f4v)(\?|#|$)/i.test(target) ||
+          /mp2t|mp4|matroska|x-matroska/i.test(ct)
+
+        const cacheControl = isM3u8
+          ? 'no-cache'
+          : isMedia
+            ? 'public, max-age=3600'
+            : 'no-store'
+
+        // 流式透传上游响应，不在 Worker 内整包缓冲；媒体分片允许边缘缓存
+        return new Response(upstream.body, {
           status: upstream.status,
           headers: {
             'Access-Control-Allow-Origin': '*',
-            'Content-Type':
-              upstream.headers.get('content-type') || 'application/json; charset=utf-8'
+            'Content-Type': ct || 'application/json; charset=utf-8',
+            'Cache-Control': cacheControl
           }
         })
       } catch (e) {
