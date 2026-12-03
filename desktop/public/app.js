@@ -459,32 +459,52 @@ function playEpisode(lineIdx, epIdx) {
 
   const video = document.querySelector('.player-video')
   if (!video) return
-  const url = ep.url ? proxyUrl(ep.url) : ''
+  const raw = ep.url || ''
+  const isM3u8 = /\.m3u8(\?|#|$)/i.test(raw)
 
-  if (/\.m3u8(\?|#|$)/i.test(ep.url || '')) {
-    if (window.Hls && Hls.isSupported()) {
-      state.hls = new Hls()
-      state.hls.loadSource(url)
-      state.hls.attachMedia(video)
-      state.hls.on(Hls.Events.MANIFEST_PARSED, () => video.play().catch(() => {}))
-      state.hls.on(Hls.Events.ERROR, (_evt, data) => {
-        if (data.fatal) toast('播放加载失败：' + (data.details || data.type))
-      })
-    } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+  // 直连优先：浏览器直接拉上游，视频流不经过本机代理 / 内网穿透；直连失败再回退同源代理兜底
+  let viaProxy = false
+  const attach = (url) => {
+    destroyPlayer()
+    if (isM3u8) {
+      if (window.Hls && Hls.isSupported()) {
+        state.hls = new Hls()
+        state.hls.loadSource(url)
+        state.hls.attachMedia(video)
+        state.hls.on(Hls.Events.MANIFEST_PARSED, () => video.play().catch(() => {}))
+        state.hls.on(Hls.Events.ERROR, (_evt, data) => {
+          if (!data.fatal) return
+          if (!viaProxy) {
+            viaProxy = true
+            toast('直连失败，已切换代理线路')
+            attach(proxyUrl(raw))
+          } else {
+            toast('播放加载失败：' + (data.details || data.type))
+          }
+        })
+      } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+        video.src = url
+        video.play().catch(() => {})
+      }
+    } else {
       video.src = url
       video.play().catch(() => {})
     }
-  } else {
-    video.src = url
-    video.play().catch(() => {})
-  }
-
-  video.onended = () => {
-    const cur = state.detail.lines[state.activeLine]
-    if (cur && state.activeEp < cur.episodes.length - 1) {
-      playEpisode(state.activeLine, state.activeEp + 1)
+    video.onerror = () => {
+      if (!viaProxy) {
+        viaProxy = true
+        toast('直连失败，已切换代理线路')
+        attach(proxyUrl(raw))
+      }
+    }
+    video.onended = () => {
+      const cur = state.detail.lines[state.activeLine]
+      if (cur && state.activeEp < cur.episodes.length - 1) {
+        playEpisode(state.activeLine, state.activeEp + 1)
+      }
     }
   }
+  attach(raw)
 
   const v = state.detail.video
   pushHistory({
