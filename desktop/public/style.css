@@ -249,6 +249,10 @@ textarea {
   margin-bottom: 18px;
 }
 
+.source-bar {
+  margin-top: 18px;
+}
+
 /* ===== 海报网格 ===== */
 .grid {
   display: grid;

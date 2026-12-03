@@ -230,11 +230,18 @@ async function render() {
 async function renderHome() {
   $view.innerHTML = loadingRow()
   try {
-    const [health, cats] = await Promise.all([
+    const [health, sources] = await Promise.all([
       api('/api/health'),
-      api('/api/categories')
+      api('/api/sources')
     ])
     const stat = health.stats
+    const sourceList = sources.items
+
+    // 分类随源走：只有选中具体源时才拉取并展示它自己的分类；全部源下 type_id 跨源不通用，不展示分类条
+    const cats = state.sourceId
+      ? await api('/api/categories?sourceId=' + encodeURIComponent(state.sourceId))
+      : { items: [] }
+
     const params = new URLSearchParams()
     if (state.typeId) params.set('typeId', state.typeId)
     if (state.sourceId) params.set('sourceId', state.sourceId)
@@ -242,13 +249,23 @@ async function renderHome() {
     params.set('size', String(PAGE_SIZE))
     const list = await api('/api/videos?' + params.toString())
 
-    const catChips = [
-      `<button class="chip ${state.typeId === '' ? 'active' : ''}" data-type="">全部</button>`,
-      ...cats.items.map(
-        (c) =>
-          `<button class="chip ${state.typeId === String(c.type_id) ? 'active' : ''}" data-type="${esc(c.type_id)}">${esc(c.name)}</button>`
+    const sourceChips = [
+      `<button class="chip ${state.sourceId === '' ? 'active' : ''}" data-source="">全部源</button>`,
+      ...sourceList.map(
+        (s) =>
+          `<button class="chip ${state.sourceId === String(s.id) ? 'active' : ''}" data-source="${s.id}">${esc(s.name)}</button>`
       )
     ].join('')
+
+    const catChips = state.sourceId
+      ? [
+          `<button class="chip ${state.typeId === '' ? 'active' : ''}" data-type="">全部</button>`,
+          ...cats.items.map(
+            (c) =>
+              `<button class="chip ${state.typeId === String(c.type_id) ? 'active' : ''}" data-type="${esc(c.type_id)}">${esc(c.name)}</button>`
+          )
+        ].join('')
+      : ''
 
     $view.innerHTML = `
       <div class="stat-row card">
@@ -257,7 +274,8 @@ async function renderHome() {
         <div class="stat-item"><div class="num">${stat.episodes}</div><div class="label">选集</div></div>
         <div class="stat-item"><div class="num">${fmtSize(stat.dbSizeBytes)}</div><div class="label">库体积</div></div>
       </div>
-      <div class="cat-bar" style="margin-top:18px">${catChips}</div>
+      <div class="cat-bar source-bar">${sourceChips}</div>
+      ${catChips ? `<div class="cat-bar">${catChips}</div>` : ''}
       ${list.items.length ? `<div class="grid">${list.items.map(posterCard).join('')}</div>` : emptyRow('库内暂无影片，先到「源管理」添加并采集')}
       ${pagerHtml(list.page, list.size, list.total)}
     `
@@ -678,6 +696,14 @@ document.getElementById('searchForm').onsubmit = (e) => {
 
 // 首页 / 搜索页：分类切换与分页（事件委托）
 $view.addEventListener('click', (e) => {
+  const srcChip = e.target.closest('[data-source]')
+  if (srcChip) {
+    state.sourceId = srcChip.dataset.source || ''
+    state.typeId = ''
+    state.page = 1
+    renderHome()
+    return
+  }
   const chip = e.target.closest('[data-type]')
   if (chip) {
     state.typeId = chip.dataset.type
