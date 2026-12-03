@@ -2,7 +2,7 @@ import express, { type Request, type Response, type NextFunction } from 'express
 import * as repo from './repo.js'
 import { collectSource } from './collector.js'
 import { parseSourceList } from './parse.js'
-import { DEFAULT_MAX_PAGES, PAGE_SIZE, COVER_DIR } from './config.js'
+import { DEFAULT_MAX_PAGES, PAGE_SIZE, COVER_DIR, COVER_PORT } from './config.js'
 import { createHash } from 'node:crypto'
 import {
   existsSync,
@@ -21,6 +21,109 @@ function wrap(fn: Handler) {
   return (req: Request, res: Response, next: NextFunction) => {
     Promise.resolve(fn(req, res, next)).catch(next)
   }
+}
+
+/**
+ * 封面独立服务：监听在 COVER_PORT，与主 API 分属不同 origin。
+ * 封面回源/缓存走自己的连接池，不挤占主端口上的列表/详情/播放 API 连接。
+ */
+export function registerCoverRoutes(coverApp: express.Express): void {
+  const MAX_COVER_BYTES = 2 * 1024 * 1024
+  // 未命中上游的封面最多并发回源。压到 2：一屏只让两张同时占上游，其余在后端排队。
+  const COVER_MAX_INFLIGHT = 2
+  const coverKey = (src: string) => createHash('sha256').update(src).digest('hex')
+
+  // 同图并发去重：同一 src 同时只回源一次，多个请求共享同一结果
+  const coverInflight = new Map<string, Promise<{ ct: string; buf: Buffer; ok: boolean }>>()
+  let coverRunning = 0
+  const coverWaiters: Array<() => void> = []
+
+  function acquireCoverSlot(): Promise<void> {
+    if (coverRunning < COVER_MAX_INFLIGHT) {
+      coverRunning++
+      return Promise.resolve()
+    }
+    return new Promise((resolve) => coverWaiters.push(resolve))
+  }
+
+  function releaseCoverSlot() {
+    const next = coverWaiters.shift()
+    if (next) next()
+    else coverRunning--
+  }
+
+  // 回源：超时/网络错误一律在内部收口为 ok=false，不向外抛 AbortError，避免未处理拒绝拖垮进程
+  async function fetchCoverUpstream(src: string): Promise<{ ct: string; buf: Buffer; ok: boolean }> {
+    const origin = new URL(src).origin
+    const ctrl = new AbortController()
+    const timer = setTimeout(() => ctrl.abort(), 6_000)
+    try {
+      const upstream = await fetch(src, {
+        redirect: 'follow',
+        headers: { Referer: origin, 'User-Agent': 'Mozilla/5.0' },
+        signal: ctrl.signal
+      })
+      if (!upstream.ok || !upstream.body) return { ct: 'image/jpeg', buf: Buffer.alloc(0), ok: false }
+      const ct = upstream.headers.get('content-type') || 'image/jpeg'
+      const buf = Buffer.from(await upstream.arrayBuffer())
+      return { ct, buf, ok: buf.length > 0 }
+    } catch {
+      return { ct: 'image/jpeg', buf: Buffer.alloc(0), ok: false }
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  coverApp.get(
+    '/cover',
+    wrap(async (req, res) => {
+      const src = String(req.query.src || '')
+      if (!/^https?:\/\//i.test(src)) {
+        res.status(400).json({ error: 'invalid src' })
+        return
+      }
+      const key = coverKey(src)
+      const file = join(COVER_DIR, key)
+      const meta = `${file}.ct`
+
+      // 命中本地缓存：直回缓存文件，不占用回源并发闸
+      if (existsSync(file)) {
+        const ct = existsSync(meta) ? readFileSync(meta, 'utf8') : 'image/jpeg'
+        res.setHeader('content-type', ct)
+        res.setHeader('Cache-Control', 'private, max-age=86400')
+        res.sendFile(file)
+        return
+      }
+
+      let task = coverInflight.get(src)
+      if (!task) {
+        task = (async () => {
+          await acquireCoverSlot()
+          try {
+            return await fetchCoverUpstream(src)
+          } finally {
+            releaseCoverSlot()
+          }
+        })()
+        coverInflight.set(src, task)
+        task.catch(() => {})
+        task.finally(() => coverInflight.delete(src))
+      }
+
+      const { ct, buf, ok } = await task
+      if (ok && buf.length && buf.length <= MAX_COVER_BYTES && !existsSync(file)) {
+        writeFileSync(file, buf)
+        writeFileSync(meta, ct)
+      }
+      if (!ok) {
+        res.status(502).json({ error: '封面拉取失败' })
+        return
+      }
+      res.setHeader('content-type', ct)
+      res.setHeader('Cache-Control', 'private, max-age=86400')
+      res.send(buf)
+    })
+  )
 }
 
 export function registerRoutes(app: express.Express): void {
@@ -89,104 +192,7 @@ export function registerRoutes(app: express.Express): void {
     })
   )
 
-  // 封面海报本地缓存：按图址哈希落盘，命中直接回缓存文件，未命中回源后写盘
-  const MAX_COVER_BYTES = 2 * 1024 * 1024
-  // 未命中上游的封面最多并发回源。压到 2：一屏只让两张同时占上游，
-  // 其余封面在后端排队等待，主端口连接留给列表/详情/播放等 API，避免封面饿死数据接口。
-  const COVER_MAX_INFLIGHT = 2
-  const coverKey = (src: string) => createHash('sha256').update(src).digest('hex')
-
-  // 同图并发去重：同一 src 同时只回源一次，多个请求共享同一结果
-  const coverInflight = new Map<string, Promise<{ ct: string; buf: Buffer; ok: boolean }>>()
-  let coverRunning = 0
-  const coverWaiters: Array<() => void> = []
-
-  function acquireCoverSlot(): Promise<void> {
-    if (coverRunning < COVER_MAX_INFLIGHT) {
-      coverRunning++
-      return Promise.resolve()
-    }
-    return new Promise((resolve) => coverWaiters.push(resolve))
-  }
-
-  function releaseCoverSlot() {
-    const next = coverWaiters.shift()
-    if (next) next()
-    else coverRunning--
-  }
-
-  // 回源：超时/网络错误一律在内部收口为 ok=false，不向外抛 AbortError，避免未处理拒绝拖垮进程
-  async function fetchCoverUpstream(src: string): Promise<{ ct: string; buf: Buffer; ok: boolean }> {
-    const origin = new URL(src).origin
-    const ctrl = new AbortController()
-    const timer = setTimeout(() => ctrl.abort(), 6_000)
-    try {
-      const upstream = await fetch(src, {
-        redirect: 'follow',
-        headers: { Referer: origin, 'User-Agent': 'Mozilla/5.0' },
-        signal: ctrl.signal
-      })
-      if (!upstream.ok || !upstream.body) return { ct: 'image/jpeg', buf: Buffer.alloc(0), ok: false }
-      const ct = upstream.headers.get('content-type') || 'image/jpeg'
-      const buf = Buffer.from(await upstream.arrayBuffer())
-      return { ct, buf, ok: buf.length > 0 }
-    } catch {
-      return { ct: 'image/jpeg', buf: Buffer.alloc(0), ok: false }
-    } finally {
-      clearTimeout(timer)
-    }
-  }
-
-  app.get(
-    '/cover',
-    wrap(async (req, res) => {
-      const src = String(req.query.src || '')
-      if (!/^https?:\/\//i.test(src)) {
-        res.status(400).json({ error: 'invalid src' })
-        return
-      }
-      const key = coverKey(src)
-      const file = join(COVER_DIR, key)
-      const meta = `${file}.ct`
-
-      // 命中本地缓存：直回缓存文件，不占用回源并发闸
-      if (existsSync(file)) {
-        const ct = existsSync(meta) ? readFileSync(meta, 'utf8') : 'image/jpeg'
-        res.setHeader('content-type', ct)
-        res.setHeader('Cache-Control', 'private, max-age=86400')
-        res.sendFile(file)
-        return
-      }
-
-      let task = coverInflight.get(src)
-      if (!task) {
-        task = (async () => {
-          await acquireCoverSlot()
-          try {
-            return await fetchCoverUpstream(src)
-          } finally {
-            releaseCoverSlot()
-          }
-        })()
-        coverInflight.set(src, task)
-        task.catch(() => {})
-        task.finally(() => coverInflight.delete(src))
-      }
-
-      const { ct, buf, ok } = await task
-      if (ok && buf.length && buf.length <= MAX_COVER_BYTES && !existsSync(file)) {
-        writeFileSync(file, buf)
-        writeFileSync(meta, ct)
-      }
-      if (!ok) {
-        res.status(502).json({ error: '封面拉取失败' })
-        return
-      }
-      res.setHeader('content-type', ct)
-      res.setHeader('Cache-Control', 'private, max-age=86400')
-      res.send(buf)
-    })
-  )
+  // 封面服务已拆分到 registerCoverRoutes（独立端口，见文件末尾）
 
   app.get('/api/cover-cache', (_req, res) => {
     let count = 0
@@ -218,7 +224,7 @@ export function registerRoutes(app: express.Express): void {
   )
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, stats: repo.stats() })
+    res.json({ ok: true, coverPort: COVER_PORT, stats: repo.stats() })
   })
 
   app.post(

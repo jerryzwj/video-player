@@ -42,6 +42,7 @@ let serverProcess = null
 let mainWindow = null
 let tray = null
 let serverPort = DEFAULT_PORT
+let coverPort = DEFAULT_PORT + 1
 let quitting = false
 let logStream = null
 const paths = {}
@@ -79,15 +80,16 @@ function isPortFree(port) {
   })
 }
 
-async function pickPort() {
-  for (let p = DEFAULT_PORT; p < DEFAULT_PORT + 20; p += 1) {
-    if (await isPortFree(p)) return p
+async function pickPairPort() {
+  // 主端口与封面端口需连续两个都空闲：封面走独立端口，避免回源/缓存挤占主 API 连接
+  for (let p = DEFAULT_PORT; p < DEFAULT_PORT + 19; p += 1) {
+    if (await isPortFree(p) && await isPortFree(p + 1)) return { main: p, cover: p + 1 }
   }
   return new Promise((resolve) => {
     const srv = net.createServer()
     srv.once('listening', () => {
       const p = srv.address().port
-      srv.close(() => resolve(p))
+      srv.close(() => resolve({ main: p, cover: p + 1 }))
     })
     srv.listen(0)
   })
@@ -104,14 +106,15 @@ function localIps() {
   return list
 }
 
-function startServer(port) {
+function startServer(main, cover) {
   const entry = path.join(paths.runtime, 'dist', 'index.js')
   if (!fs.existsSync(entry)) throw new Error(`缺少运行文件：${entry}`)
 
   const env = {
     ...process.env,
     NODE_ENV: 'production',
-    PORT: String(port),
+    PORT: String(main),
+    COVER_PORT: String(cover),
     HOST: '0.0.0.0',
     DATA_DIR: paths.data,
     ELECTRON_RUN_AS_NODE: '1'
@@ -302,9 +305,11 @@ function killServer() {
 async function boot() {
   initPaths()
   openLog()
-  serverPort = await pickPort()
-  writeLog(`[main] 使用端口 ${serverPort}，数据目录 ${paths.data}\n`)
-  startServer(serverPort)
+  const pair = await pickPairPort()
+  serverPort = pair.main
+  coverPort = pair.cover
+  writeLog(`[main] 使用端口 ${serverPort}，封面端口 ${coverPort}，数据目录 ${paths.data}\n`)
+  startServer(serverPort, coverPort)
   writeLog('[main] 服务子进程已拉起\n')
   await waitForServer(serverPort)
   writeLog('[main] 本地服务就绪\n')

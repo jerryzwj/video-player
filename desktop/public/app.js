@@ -29,9 +29,13 @@ function toast(msg) {
   toast._timer = setTimeout(() => (t.hidden = true), 2200)
 }
 
-/** 封面走本地后端缓存层：未命中回源后落盘，命中直接读缓存 */
+/** 封面走独立端口的缓存层：未命中回源后落盘，命中直接读缓存；独立 origin 不占主 API 连接池 */
 function coverUrl(pic) {
-  return pic ? '/cover?src=' + encodeURIComponent(pic) : ''
+  if (!pic) return ''
+  const base = state.coverPort
+    ? `${location.protocol}//${location.hostname}:${state.coverPort}`
+    : ''
+  return `${base}/cover?src=` + encodeURIComponent(pic)
 }
 
 function timeAgo(ts) {
@@ -180,7 +184,9 @@ const state = {
   activeLine: 0,
   activeEp: 0,
   epPage: 0,
-  hls: null
+  hls: null,
+  // 封面独立服务端口（由 /api/health 下发）
+  coverPort: null
 }
 
 function saveView() {
@@ -1307,4 +1313,15 @@ document.addEventListener('click', (e) => {
 })
 
 window.addEventListener('popstate', render)
-render()
+
+// 启动先取服务配置（封面独立端口），再进入路由渲染
+async function boot() {
+  try {
+    const h = await api('/api/health')
+    if (h && h.coverPort) state.coverPort = h.coverPort
+  } catch {
+    /* 配置拉取失败则封面回退同源 */
+  }
+  render()
+}
+boot()

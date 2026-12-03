@@ -10,6 +10,9 @@ export const PORT = Number(process.env.PORT || 28318)
 /** 监听地址：默认 0.0.0.0，允许局域网内其他设备用本机 IP 访问 */
 export const HOST = process.env.HOST || '0.0.0.0'
 
+/** 封面服务独立端口：与主 API 分属不同 origin，封面回源/缓存不占主端口连接池，列表 API 优先 */
+export const COVER_PORT = Number(process.env.COVER_PORT || PORT + 1)
+
 /** SQLite 单文件路径，目录自动创建 */
 const dataDir = process.env.DATA_DIR || join(__dirname, '..', 'data')
 mkdirSync(dataDir, { recursive: true })
