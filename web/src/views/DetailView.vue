@@ -154,11 +154,11 @@ function onDownload() {
   ])
 }
 
-function onDownloadAll() {
+function onDownloadPage() {
   const line = lines.value[activeLine.value]
-  if (!line || !line.episodes.length) return
+  if (!line || !pageEps.value.length) return
   enqueueDownloads(
-    line.episodes.map((ep) => ({
+    pageEps.value.map(({ ep }) => ({
       dramaName: initName,
       epName: ep.name,
       lineName: line.name,
@@ -276,8 +276,8 @@ onUnmounted(destroyPlayer)
         <button class="btn" :class="fav ? 'btn-primary' : ''" @click="onToggleFav">
           {{ fav ? '♥ 已收藏' : '♡ 收藏' }}
         </button>
-        <button class="btn" @click="onDownloadAll">
-          ⬇ 全 {{ episodeList.length }} 集
+        <button class="btn" @click="onDownloadPage">
+          ⬇ 本页 {{ pageEps.length }} 集
         </button>
         <button class="btn btn-primary" :disabled="downloadBusy()" @click="onDownload">
           {{ downloadBtnText() }}
@@ -443,6 +443,11 @@ onUnmounted(destroyPlayer)
   gap: 10px;
 }
 
+.actions .btn {
+  flex: 1;
+  white-space: nowrap;
+}
+
 .info {
   display: flex;
   gap: 20px;
@@ -527,9 +532,6 @@ onUnmounted(destroyPlayer)
     font-size: 12px;
     padding: 8px 6px;
     line-height: 1.2;
-  }
-  .actions .btn:first-child {
-    flex: 0 0 auto;
   }
 }
 </style>
