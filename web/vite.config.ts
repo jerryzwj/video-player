@@ -7,6 +7,50 @@ import { URL } from 'node:url'
  * 本地开发动态反代：浏览器直连采集源会被 CORS 拦截，统一走同源 `/proxy`。
  * 查询参数 `src` 是源接口地址，其余参数原样拼到上游；生产部署换成同逻辑的 Cloudflare Worker。
  */
+const DEV_TIMEOUT_MS = 12_000
+const DEV_MAX_RETRY = 2
+
+function sleep(ms: number) {
+  return new Promise((r) => setTimeout(r, ms))
+}
+
+async function devUpstreamFetch(target: string): Promise<Response> {
+  const origin = new URL(target).origin
+  let lastErr: unknown
+  for (let attempt = 0; attempt <= DEV_MAX_RETRY; attempt++) {
+    const ctrl = new AbortController()
+    const timer = setTimeout(() => ctrl.abort(), DEV_TIMEOUT_MS)
+    try {
+      const resp = await fetch(target, {
+        redirect: 'follow',
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Linux; Android 9; BRAVIA 4K GB) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+          Referer: origin + '/'
+        },
+        signal: ctrl.signal
+      })
+      const retryable = resp.status >= 500 || resp.status === 429
+      if (retryable && attempt < DEV_MAX_RETRY) {
+        lastErr = new Error(`HTTP ${resp.status}`)
+        await sleep(300 * (attempt + 1))
+        continue
+      }
+      return resp
+    } catch (e) {
+      lastErr = e
+      if (attempt < DEV_MAX_RETRY) {
+        await sleep(300 * (attempt + 1))
+        continue
+      }
+      throw e
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+  throw lastErr
+}
+
 function devProxy(): Plugin {
   return {
     name: 'vod-dev-proxy',
@@ -24,14 +68,7 @@ function devProxy(): Plugin {
           rest.delete('src')
           const sep = src.includes('?') ? '&' : '?'
           const target = src + sep + rest.toString()
-          const origin = new URL(src).origin
-          const upstream = await fetch(target, {
-            headers: {
-              'User-Agent':
-                'Mozilla/5.0 (Linux; Android 9; BRAVIA 4K GB) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-              Referer: origin + '/'
-            }
-          })
+          const upstream = await devUpstreamFetch(target)
           res.setHeader('Access-Control-Allow-Origin', '*')
           res.statusCode = upstream.status
           const ct = upstream.headers.get('content-type')

@@ -124,4 +124,21 @@ function remove(item: ShelfItem) {
   padding: 4px 10px;
   font-size: 12px;
 }
+
+@media (max-width: 640px) {
+  .tabs {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .tabs .chip {
+    flex-shrink: 0;
+  }
+  .grid {
+    grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+    gap: 12px;
+  }
+}
 </style>

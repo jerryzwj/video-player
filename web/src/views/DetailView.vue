@@ -509,6 +509,9 @@ onUnmounted(destroyPlayer)
   .info-pic {
     width: 120px;
   }
+  .ep-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
   .action-bar {
     flex-direction: column;
     align-items: stretch;

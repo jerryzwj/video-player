@@ -1,7 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
 import type { Drama } from '../api/parse'
-import { getImage, saveImageFromUrl } from '../db/images'
 
 const props = defineProps<{
   item: Drama
@@ -10,29 +8,6 @@ const props = defineProps<{
 }>()
 
 defineEmits<{ select: [item: Drama] }>()
-
-const imgUrl = ref(props.item.pic)
-let objectUrl: string | undefined
-
-onMounted(async () => {
-  if (!props.item.pic) return
-  const blob = await getImage(props.item.pic)
-  if (blob) {
-    objectUrl = URL.createObjectURL(blob)
-    imgUrl.value = objectUrl
-  }
-})
-
-onUnmounted(() => {
-  if (objectUrl) URL.revokeObjectURL(objectUrl)
-})
-
-function onImgLoad() {
-  // 未命中本地缓存时，加载成功后后台下载入库；已用 blob URL 则不重复存
-  if (!objectUrl && props.item.pic) {
-    void saveImageFromUrl(props.item.pic).catch(() => {})
-  }
-}
 
 function onPicError(e: Event) {
   const img = e.target as HTMLImageElement
@@ -45,10 +20,9 @@ function onPicError(e: Event) {
     <div class="poster-cover">
       <img
         v-if="item.pic"
-        :src="imgUrl"
+        :src="item.pic"
         :alt="item.name"
         loading="lazy"
-        @load="onImgLoad"
         @error="onPicError"
       />
       <div class="poster-mask"></div>

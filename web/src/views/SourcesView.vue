@@ -336,4 +336,32 @@ h2 {
   color: var(--text-sub);
   font-size: 13px;
 }
+
+@media (max-width: 640px) {
+  .sources {
+    padding: 16px 14px;
+  }
+  .section {
+    flex-wrap: wrap;
+  }
+  .section-actions {
+    width: 100%;
+  }
+  .source-row {
+    flex-wrap: wrap;
+  }
+  .radio {
+    flex: 1 1 100%;
+  }
+  .row-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+  .inp {
+    min-width: 120px;
+  }
+  .form-row .inp {
+    flex: 1 1 100%;
+  }
+}
 </style>

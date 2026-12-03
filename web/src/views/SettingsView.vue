@@ -104,10 +104,10 @@ function onClearAll() {
       <li>
         <div class="usage-main">
           <div class="usage-name">
-            封面图缓存
+            封面图
             <span class="tag">IndexedDB</span>
           </div>
-          <div class="hint">不同海报张数，超 5000 张自动淘汰最旧</div>
+          <div class="hint">海报浏览器直连加载、不本地缓存；此处清除历史遗留封面</div>
         </div>
         <div class="usage-right">
           <span class="usage-size">{{ imgStat.count }} 张海报 · {{ formatSize(imgStat.bytes) }}</span>
@@ -226,5 +226,21 @@ function onClearAll() {
   border-top: 1px solid var(--border);
   padding-top: 14px;
   line-height: 1.6;
+}
+
+@media (max-width: 640px) {
+  .settings {
+    padding: 16px 14px;
+  }
+  .actions {
+    flex-wrap: wrap;
+  }
+  .usage li {
+    flex-wrap: wrap;
+  }
+  .usage-right {
+    width: 100%;
+    justify-content: flex-end;
+  }
 }
 </style>

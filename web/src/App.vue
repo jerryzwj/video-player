@@ -199,10 +199,41 @@ async function doImportRemote() {
     display: none;
   }
   .topbar-inner {
-    gap: 12px;
+    flex-wrap: wrap;
+    height: auto;
+    gap: 10px;
+    row-gap: 10px;
+    padding: 10px 0;
+  }
+  .brand {
+    order: 1;
+    flex-shrink: 0;
+  }
+  .dl-entry {
+    order: 2;
+    flex-shrink: 0;
+  }
+  .nav-search {
+    order: 3;
+    margin-left: auto;
+    flex-shrink: 0;
+  }
+  .nav {
+    order: 4;
+    width: 100%;
+    margin-left: 0;
+    overflow-x: auto;
+    flex-shrink: 0;
+    scrollbar-width: none;
+  }
+  .nav::-webkit-scrollbar {
+    display: none;
   }
   .nav-link {
-    padding: 8px 10px;
+    white-space: nowrap;
+    flex-shrink: 0;
+    padding: 7px 10px;
+    font-size: 13px;
   }
 }
 </style>

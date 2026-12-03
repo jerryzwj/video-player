@@ -66,6 +66,12 @@ select {
   padding: 0 20px;
 }
 
+@media (max-width: 640px) {
+  .container {
+    padding: 0 14px;
+  }
+}
+
 .card {
   background: var(--bg-2);
   border: 1px solid var(--border);

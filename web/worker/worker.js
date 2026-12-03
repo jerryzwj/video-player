@@ -7,6 +7,47 @@
 const UA =
   'Mozilla/5.0 (Linux; Android 9; BRAVIA 4K GB) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
 
+const TIMEOUT_MS = 12_000
+const MAX_RETRY = 2
+
+function sleep(ms) {
+  return new Promise((r) => setTimeout(r, ms))
+}
+
+/** 回源 fetch：超时中断；网络错误 / 超时 / 5xx / 429 按退避重试，4xx 直接返回 */
+async function upstreamFetch(target) {
+  const origin = new URL(target).origin
+  let lastErr
+  for (let attempt = 0; attempt <= MAX_RETRY; attempt++) {
+    const ctrl = new AbortController()
+    const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS)
+    try {
+      const resp = await fetch(target, {
+        redirect: 'follow',
+        headers: { 'User-Agent': UA, Referer: origin + '/' },
+        signal: ctrl.signal
+      })
+      const retryable = resp.status >= 500 || resp.status === 429
+      if (retryable && attempt < MAX_RETRY) {
+        lastErr = new Error(`HTTP ${resp.status}`)
+        await sleep(300 * (attempt + 1))
+        continue
+      }
+      return resp
+    } catch (e) {
+      lastErr = e
+      if (attempt < MAX_RETRY) {
+        await sleep(300 * (attempt + 1))
+        continue
+      }
+      throw e
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+  throw lastErr
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url)
@@ -21,10 +62,7 @@ export default {
       const target = src + sep + rest.toString()
 
       try {
-        const origin = new URL(src).origin
-        const upstream = await fetch(target, {
-          headers: { 'User-Agent': UA, Referer: origin + '/' }
-        })
+        const upstream = await upstreamFetch(target)
         const body = await upstream.arrayBuffer()
         return new Response(body, {
           status: upstream.status,

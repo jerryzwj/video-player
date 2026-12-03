@@ -194,6 +194,13 @@ function open(item: Drama) {
   gap: 18px;
 }
 
+@media (max-width: 640px) {
+  .grid {
+    grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+    gap: 12px;
+  }
+}
+
 .more {
   display: flex;
   align-items: center;
