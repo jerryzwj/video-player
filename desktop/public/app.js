@@ -127,7 +127,7 @@ function clearHist() {
 // ---------- 公共渲染 ----------
 function posterCard(v) {
   const sub = [v.year, v.area].filter(Boolean).join(' · ') || v.remarks || ''
-  return `<a class="poster" href="#/detail/${v.id}">
+  return `<a class="poster" href="/detail/${v.id}">
     <div class="poster-pic">
       ${v.pic ? `<img src="${esc(v.pic)}" alt="" loading="lazy" onerror="this.style.display='none'">` : ''}
       <div class="pic-fallback"></div>
@@ -177,9 +177,9 @@ function saveView() {
   saveStore(VIEW_KEY, { sourceId: state.sourceId, typeId: state.typeId })
 }
 
-function parseHash() {
-  const raw = location.hash.replace(/^#/, '') || '/'
-  const [pathPart, queryPart] = raw.split('?')
+function parseRoute() {
+  const pathPart = location.pathname.replace(/^\/+/, '') || ''
+  const queryPart = location.search.replace(/^\?/, '')
   const query = {}
   if (queryPart) {
     for (const pair of queryPart.split('&')) {
@@ -190,6 +190,11 @@ function parseHash() {
   }
   const segs = pathPart.split('/').filter(Boolean)
   return { segs, query }
+}
+
+function navigate(path) {
+  history.pushState(null, '', path)
+  render()
 }
 
 function setNavActive(segs) {
@@ -215,7 +220,7 @@ function destroyPlayer() {
 
 async function render() {
   destroyPlayer()
-  const { segs, query } = parseHash()
+  const { segs, query } = parseRoute()
   setNavActive(segs)
   const root = segs[0] || 'home'
 
@@ -680,7 +685,7 @@ function renderShelf() {
   const hist = getHist()
 
   const shelfItem = (item) => `
-    <a class="shelf-item card" href="#/detail/${item.id}">
+    <a class="shelf-item card" href="/detail/${item.id}">
       ${item.pic ? `<img src="${esc(item.pic)}" alt="" onerror="this.style.display='none'">` : ''}
       <div class="shelf-item-body">
         <div class="shelf-item-name">${esc(item.name)}</div>
@@ -714,7 +719,7 @@ document.getElementById('searchForm').onsubmit = (e) => {
   e.preventDefault()
   const wd = document.getElementById('searchInput').value.trim()
   state.page = 1
-  location.hash = '#/search' + (wd ? '?wd=' + encodeURIComponent(wd) : '')
+  navigate('/search' + (wd ? '?wd=' + encodeURIComponent(wd) : ''))
 }
 
 // 首页 / 搜索页：分类切换与分页（事件委托）
@@ -739,8 +744,8 @@ $view.addEventListener('click', (e) => {
   const pageBtn = e.target.closest('[data-page]')
   if (pageBtn && !pageBtn.disabled) {
     state.page = Number(pageBtn.dataset.page)
-    const { query } = parseHash()
-    if (location.hash.startsWith('#/search')) {
+    const { query } = parseRoute()
+    if (location.pathname.startsWith('/search')) {
       renderSearch(query.wd || '')
     } else {
       renderHome()
@@ -748,5 +753,14 @@ $view.addEventListener('click', (e) => {
   }
 })
 
-window.addEventListener('hashchange', render)
+// 内部链接走 history 路由，避免整页刷新
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('a[href^="/"]')
+  if (!a) return
+  e.preventDefault()
+  const href = a.getAttribute('href')
+  if (href !== location.pathname + location.search) navigate(href)
+})
+
+window.addEventListener('popstate', render)
 render()

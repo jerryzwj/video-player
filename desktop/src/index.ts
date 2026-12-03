@@ -15,6 +15,13 @@ registerRoutes(app)
 // 托管本地前端静态页面
 app.use(express.static(publicDir))
 
+// SPA 前端路由回退：非接口、非静态文件的 GET 请求返回 index.html，支持直接访问 /admin、/detail/:id 及刷新
+app.get('*', (req, res, next) => {
+  if (req.path.startsWith('/api/') || req.path.startsWith('/proxy/')) return next()
+  if (req.path.includes('.')) return next()
+  res.sendFile(join(publicDir, 'index.html'))
+})
+
 // 统一错误兜底
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
