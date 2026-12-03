@@ -59,7 +59,7 @@ async function doImportRemote() {
 
       <nav class="nav">
         <RouterLink to="/" class="nav-link">首页</RouterLink>
-        <RouterLink to="/shelf" class="nav-link">书架</RouterLink>
+        <RouterLink to="/shelf" class="nav-link">观影记录</RouterLink>
         <RouterLink to="/sources" class="nav-link">源管理</RouterLink>
         <RouterLink to="/settings" class="nav-link" @click="onSettingsTap">设置</RouterLink>
       </nav>

@@ -1,7 +1,7 @@
 import { reactive, watch } from 'vue'
 import type { Source } from '../api/parse'
 
-/** 书架条目：收藏 / 历史共用，点它回详情续播 */
+/** 观影记录条目：收藏 / 历史共用，点它回详情续播 */
 export interface ShelfItem {
   sourceUrl: string
   sourceName: string

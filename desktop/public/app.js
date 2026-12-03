@@ -74,7 +74,7 @@ async function api(path, options) {
   return data
 }
 
-// ---------- 本地书架（收藏 / 历史） ----------
+// ---------- 本地观影记录（收藏 / 历史） ----------
 function loadStore(key, fallback) {
   try {
     const raw = localStorage.getItem(key)
@@ -677,7 +677,7 @@ function bindSourceListEvents() {
   }
 }
 
-// ---------- 书架 ----------
+// ---------- 观影记录 ----------
 function renderShelf() {
   const favs = getFavs()
   const hist = getHist()
@@ -692,6 +692,7 @@ function renderShelf() {
     </a>`
 
   $view.innerHTML = `
+    <h1 class="shelf-page-title">观影记录</h1>
     <div class="shelf-section">
       <h2>我的收藏</h2>
       <div class="shelf-list">${favs.length ? favs.map(shelfItem).join('') : emptyRow('还没有收藏')}</div>

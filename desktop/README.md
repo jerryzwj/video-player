@@ -21,7 +21,7 @@ desktop/
   public/
     index.html     前端入口（原生 JS + hash 路由，无构建链）
     style.css      主题样式
-    app.js         浏览 / 搜索 / 详情选集 / 书架 / 源管理采集
+    app.js         浏览 / 搜索 / 详情选集 / 观影记录 / 源管理采集
   data/            SQLite 数据文件（不入库）
 ```
 

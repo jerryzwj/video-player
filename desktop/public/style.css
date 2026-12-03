@@ -644,7 +644,13 @@ textarea {
   font-size: 12px;
 }
 
-/* ===== 书架 ===== */
+/* ===== 观影记录 ===== */
+.shelf-page-title {
+  font-size: 20px;
+  font-weight: 700;
+  margin: 0 0 18px;
+}
+
 .shelf-section {
   margin-bottom: 28px;
 }

@@ -32,6 +32,7 @@ function remove(item: ShelfItem) {
 </script>
 
 <template>
+  <h1 class="page-title">观影记录</h1>
   <div class="tabs">
     <button class="chip" :class="{ active: tab === 'fav' }" @click="tab = 'fav'">
       收藏（{{ state.favorites.length }}）
@@ -60,6 +61,12 @@ function remove(item: ShelfItem) {
 </template>
 
 <style scoped>
+.page-title {
+  font-size: 20px;
+  font-weight: 700;
+  margin: 0 0 18px;
+}
+
 .tabs {
   display: flex;
   gap: 10px;
