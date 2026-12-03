@@ -103,10 +103,6 @@ function requireSubtle() {
   return crypto.subtle
 }
 
-function proxyUrl(raw) {
-  return '/proxy?src=' + encodeURIComponent(raw)
-}
-
 function resolveRef(base, ref) {
   if (/^https?:\/\//i.test(ref)) return ref
   try {
@@ -117,13 +113,13 @@ function resolveRef(base, ref) {
 }
 
 async function fetchText(url, signal) {
-  const resp = await fetch(proxyUrl(url), { signal })
+  const resp = await fetch(url, { signal })
   if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
   return resp.text()
 }
 
 async function fetchBuffer(url, signal) {
-  const resp = await fetch(proxyUrl(url), { signal })
+  const resp = await fetch(url, { signal })
   if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
   return resp.arrayBuffer()
 }
@@ -135,7 +131,7 @@ async function fetchBufferRetry(url, signal) {
   let lastErr
   for (let attempt = 0; attempt <= SEG_RETRY; attempt++) {
     try {
-      const resp = await fetch(proxyUrl(url), { signal })
+      const resp = await fetch(url, { signal })
       if (resp.ok) return resp.arrayBuffer()
       lastErr = new Error(`HTTP ${resp.status}`)
       const retryable = resp.status >= 500 || resp.status === 429

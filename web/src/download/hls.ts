@@ -39,11 +39,6 @@ function requireSubtle(): SubtleCrypto {
   return crypto.subtle
 }
 
-function proxyUrl(raw: string): string {
-  const q = new URLSearchParams({ src: raw })
-  return `/proxy?${q.toString()}`
-}
-
 function resolveRef(base: string, ref: string): string {
   if (/^https?:\/\//i.test(ref)) return ref
   try {
@@ -54,13 +49,13 @@ function resolveRef(base: string, ref: string): string {
 }
 
 async function fetchText(url: string, signal?: AbortSignal): Promise<string> {
-  const resp = await fetch(proxyUrl(url), { signal })
+  const resp = await fetch(url, { signal })
   if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
   return resp.text()
 }
 
 async function fetchBuffer(url: string, signal?: AbortSignal): Promise<ArrayBuffer> {
-  const resp = await fetch(proxyUrl(url), { signal })
+  const resp = await fetch(url, { signal })
   if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
   return resp.arrayBuffer()
 }
