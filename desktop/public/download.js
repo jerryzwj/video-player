@@ -130,6 +130,7 @@ const SEG_RETRY = 2
 async function fetchBufferRetry(url, signal) {
   let lastErr
   for (let attempt = 0; attempt <= SEG_RETRY; attempt++) {
+    if (signal && signal.aborted) throw lastErr || new Error('已中止')
     try {
       const resp = await fetch(url, { signal })
       if (resp.ok) return resp.arrayBuffer()
@@ -138,6 +139,7 @@ async function fetchBufferRetry(url, signal) {
       if (!retryable || attempt === SEG_RETRY) break
     } catch (e) {
       lastErr = e instanceof Error ? e : new Error(String(e))
+      if (signal && signal.aborted) break
       if (attempt === SEG_RETRY) break
     }
     await new Promise((r) => setTimeout(r, 300 * (attempt + 1)))
@@ -228,13 +230,18 @@ async function downloadSegments(task, segments, onProgress, signal) {
   let cursor = 0
   let bytesLoaded = buffers.reduce((s, b) => s + (b ? b.byteLength : 0), 0)
 
+  // 内部控制器：任一 worker 失败即中止其余在飞请求，避免后台僵尸回写进度
+  const inner = new AbortController()
+  if (signal && signal.aborted) inner.abort()
+  if (signal) signal.addEventListener('abort', () => inner.abort())
+
   async function worker() {
-    while (cursor < segments.length) {
+    while (!inner.signal.aborted && cursor < segments.length) {
       const idx = cursor++
       if (buffers[idx]) continue
       const seg = segments[idx]
       try {
-        const data = await fetchBufferRetry(seg.url, signal)
+        const data = await fetchBufferRetry(seg.url, inner.signal)
         let out = data
         if (seg.key) {
           const subtle = requireSubtle()
@@ -243,6 +250,7 @@ async function downloadSegments(task, segments, onProgress, signal) {
         buffers[idx] = out
         bytesLoaded += out.byteLength
       } catch (e) {
+        inner.abort()
         throw new Error(`分片 ${idx + 1}/${segments.length}: ${e instanceof Error ? e.message : e}`)
       }
       done++
@@ -483,7 +491,9 @@ function progressOf(t) {
 
 /** 累计已下载字节并估算平均速度（B/s） */
 function recordProgress(task, p) {
-  task.done = p.done
+  // 失败 / 取消 / 暂停 / 完成后，忽略后台在飞请求的迟到回调，避免进度乱跳倒退
+  if (task.status !== 'running' && task.status !== 'pending') return
+  task.done = Math.max(task.done, p.done)
   task.total = p.total
   task.bytes = p.bytes || 0
   if (!task.startedAt) task.startedAt = Date.now()
