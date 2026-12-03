@@ -193,7 +193,7 @@ function parseHash() {
 }
 
 function setNavActive(segs) {
-  const map = { home: 'home', shelf: 'shelf', sources: 'sources' }
+  const map = { home: 'home', shelf: 'shelf', admin: 'sources', sources: 'sources' }
   const key = segs[0] || 'home'
   document.querySelectorAll('.nav-link').forEach((a) => {
     a.classList.toggle('active', a.dataset.nav === map[key])
@@ -223,7 +223,7 @@ async function render() {
     await renderDetail(Number(segs[1]))
   } else if (root === 'search') {
     await renderSearch(query.wd || '')
-  } else if (root === 'sources') {
+  } else if (root === 'admin' || root === 'sources') {
     renderSources()
   } else if (root === 'shelf') {
     renderShelf()
