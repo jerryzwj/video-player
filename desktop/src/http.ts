@@ -2,7 +2,17 @@ import express, { type Request, type Response, type NextFunction } from 'express
 import * as repo from './repo.js'
 import { collectSource } from './collector.js'
 import { parseSourceList } from './parse.js'
-import { DEFAULT_MAX_PAGES, PAGE_SIZE } from './config.js'
+import { DEFAULT_MAX_PAGES, PAGE_SIZE, COVER_DIR } from './config.js'
+import { createHash } from 'node:crypto'
+import {
+  existsSync,
+  readFileSync,
+  writeFileSync,
+  readdirSync,
+  statSync,
+  rmSync
+} from 'node:fs'
+import { join } from 'node:path'
 
 type Handler = (req: Request, res: Response, next: NextFunction) => Promise<void> | void
 
@@ -79,6 +89,92 @@ export function registerRoutes(app: express.Express): void {
     })
   )
 
+  // 封面海报本地缓存：按图址哈希落盘，命中直接回缓存文件，未命中回源后写盘
+  const MAX_COVER_BYTES = 2 * 1024 * 1024
+  const coverKey = (src: string) => createHash('sha256').update(src).digest('hex')
+
+  app.get(
+    '/cover',
+    wrap(async (req, res) => {
+      const src = String(req.query.src || '')
+      if (!/^https?:\/\//i.test(src)) {
+        res.status(400).json({ error: 'invalid src' })
+        return
+      }
+      const key = coverKey(src)
+      const file = join(COVER_DIR, key)
+      const meta = `${file}.ct`
+
+      if (existsSync(file)) {
+        const ct = existsSync(meta) ? readFileSync(meta, 'utf8') : 'image/jpeg'
+        res.setHeader('content-type', ct)
+        res.setHeader('Cache-Control', 'private, max-age=86400')
+        res.sendFile(file)
+        return
+      }
+
+      const origin = new URL(src).origin
+      const ctrl = new AbortController()
+      const timer = setTimeout(() => ctrl.abort(), 10_000)
+      let upstream: Awaited<ReturnType<typeof fetch>>
+      try {
+        upstream = await fetch(src, {
+          redirect: 'follow',
+          headers: { Referer: origin, 'User-Agent': 'Mozilla/5.0' },
+          signal: ctrl.signal
+        })
+      } catch {
+        clearTimeout(timer)
+        res.status(502).json({ error: '封面拉取失败' })
+        return
+      }
+      clearTimeout(timer)
+
+      if (!upstream.ok) {
+        res.status(upstream.status).end()
+        return
+      }
+      const ct = upstream.headers.get('content-type') || 'image/jpeg'
+      const buf = Buffer.from(await upstream.arrayBuffer())
+      if (buf.length && buf.length <= MAX_COVER_BYTES) {
+        writeFileSync(file, buf)
+        writeFileSync(meta, ct)
+      }
+      res.setHeader('content-type', ct)
+      res.setHeader('Cache-Control', 'private, max-age=86400')
+      res.send(buf)
+    })
+  )
+
+  app.get('/api/cover-cache', (_req, res) => {
+    let count = 0
+    let bytes = 0
+    for (const name of readdirSync(COVER_DIR)) {
+      if (name.endsWith('.ct')) continue
+      const p = join(COVER_DIR, name)
+      try {
+        const st = statSync(p)
+        if (st.isFile()) {
+          count++
+          bytes += st.size
+        }
+      } catch {
+        /* 跳过损坏条目 */
+      }
+    }
+    res.json({ count, bytes })
+  })
+
+  app.post(
+    '/api/cover-cache/clear',
+    wrap((_req, res) => {
+      for (const name of readdirSync(COVER_DIR)) {
+        rmSync(join(COVER_DIR, name), { force: true })
+      }
+      res.json({ ok: true })
+    })
+  )
+
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, stats: repo.stats() })
   })
@@ -118,6 +214,23 @@ export function registerRoutes(app: express.Express): void {
       }
       repo.deleteSource(id)
       res.json({ ok: true })
+    })
+  )
+
+  app.post(
+    '/api/sources/:id/clear-data',
+    wrap((req, res) => {
+      const id = Number(req.params.id)
+      if (!Number.isFinite(id)) {
+        res.status(400).json({ error: 'id 无效' })
+        return
+      }
+      if (!repo.getSource(id)) {
+        res.status(404).json({ error: '源不存在' })
+        return
+      }
+      repo.clearSourceData(id)
+      res.json({ ok: true, stats: repo.stats() })
     })
   )
 

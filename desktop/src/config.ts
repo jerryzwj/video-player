@@ -15,6 +15,10 @@ const dataDir = process.env.DATA_DIR || join(__dirname, '..', 'data')
 mkdirSync(dataDir, { recursive: true })
 export const DB_PATH = process.env.DB_PATH || join(dataDir, 'library.sqlite')
 
+/** 封面海报本地缓存目录：按图址哈希落盘，命中后直接回源文件 */
+export const COVER_DIR = join(dataDir, 'covers')
+mkdirSync(COVER_DIR, { recursive: true })
+
 /** 单次采集默认最多翻页数；0 表示不限制（全量） */
 export const DEFAULT_MAX_PAGES = Number(process.env.MAX_PAGES || 1)
 

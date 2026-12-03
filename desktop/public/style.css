@@ -925,6 +925,19 @@ textarea {
   margin: 0;
 }
 
+.gh-desc {
+  margin: 10px 0 0;
+  line-height: 1.6;
+}
+
+.gh-link {
+  color: var(--accent);
+}
+
+.gh-link:hover {
+  text-decoration: underline;
+}
+
 @media (max-width: 640px) {
   .usage li {
     flex-wrap: wrap;

@@ -4,6 +4,7 @@
 // ---------- 常量 ----------
 const PAGE_SIZE = 24
 const EP_SIZE = 24
+const GITHUB_URL = 'https://github.com/jerryzwj/video-player'
 const FAV_KEY = 'jian_vd_favs'
 const HIST_KEY = 'jian_vd_hist'
 const VIEW_KEY = 'jian_vd_view'
@@ -26,6 +27,11 @@ function toast(msg) {
   t.hidden = false
   clearTimeout(toast._timer)
   toast._timer = setTimeout(() => (t.hidden = true), 2200)
+}
+
+/** 封面走本地后端缓存层：未命中回源后落盘，命中直接读缓存 */
+function coverUrl(pic) {
+  return pic ? '/cover?src=' + encodeURIComponent(pic) : ''
 }
 
 function timeAgo(ts) {
@@ -129,7 +135,7 @@ function posterCard(v) {
   const sub = [v.year, v.area].filter(Boolean).join(' · ') || v.remarks || ''
   return `<a class="poster" href="/detail/${v.id}">
     <div class="poster-pic">
-      ${v.pic ? `<img src="${esc(v.pic)}" alt="" loading="lazy" onerror="this.style.display='none'">` : ''}
+      ${v.pic ? `<img src="${coverUrl(v.pic)}" alt="" loading="lazy" onerror="this.style.display='none'">` : ''}
       <div class="pic-fallback"></div>
       ${v.remarks ? `<span class="poster-remarks">${esc(v.remarks)}</span>` : ''}
       <div class="poster-overlay">
@@ -507,7 +513,7 @@ async function renderDetail(id) {
         </div>
 
         <div class="info card">
-          ${v.pic ? `<img class="info-pic" src="${esc(v.pic)}" alt="" onerror="this.style.display='none'">` : ''}
+          ${v.pic ? `<img class="info-pic" src="${coverUrl(v.pic)}" alt="" onerror="this.style.display='none'">` : ''}
           <div class="info-body">
             <h1 class="title">${esc(v.name)}</h1>
             ${meta ? `<p class="meta">${esc(meta)}</p>` : ''}
@@ -904,6 +910,7 @@ function sourceCard(s) {
         </select>
         <button class="btn" data-edit="${s.id}">修改</button>
         <button class="btn btn-primary" data-collect="${s.id}">开始采集</button>
+        <button class="btn" data-clear="${s.id}" title="清空该源采集的影片 / 选集 / 分类，保留源配置">清数据</button>
         <button class="btn btn-danger" data-del="${s.id}">删除源</button>
       </div>
     </div>
@@ -931,6 +938,7 @@ function bindSourceListEvents() {
   list.onclick = async (e) => {
     const collectBtn = e.target.closest('[data-collect]')
     const delBtn = e.target.closest('[data-del]')
+    const clearBtn = e.target.closest('[data-clear]')
     const editBtn = e.target.closest('[data-edit]')
     const saveBtn = e.target.closest('[data-save]')
     const cancelBtn = e.target.closest('[data-cancel]')
@@ -993,6 +1001,19 @@ function bindSourceListEvents() {
       }
     }
 
+    if (clearBtn) {
+      const id = Number(clearBtn.dataset.clear)
+      if (!confirm('清空该源采集的影片、选集与分类，保留源配置；此操作不可恢复，确认继续？')) return
+      try {
+        await api('/api/sources/' + id + '/clear-data', { method: 'POST' })
+        toast('已清空该源采集数据')
+        renderSources()
+      } catch (err) {
+        toast(err.message)
+      }
+      return
+    }
+
     if (delBtn) {
       const id = Number(delBtn.dataset.del)
       if (!confirm('删除该源将同时清除其下影片与选集，确认删除？')) return
@@ -1014,7 +1035,7 @@ function renderShelf() {
 
   const shelfItem = (item) => `
     <a class="shelf-item card" href="/detail/${item.id}">
-      ${item.pic ? `<img src="${esc(item.pic)}" alt="" onerror="this.style.display='none'">` : ''}
+      ${item.pic ? `<img src="${coverUrl(item.pic)}" alt="" onerror="this.style.display='none'">` : ''}
       <div class="shelf-item-body">
         <div class="shelf-item-name">${esc(item.name)}</div>
         <div class="shelf-item-sub">${[item.epName, item.lineName, item.remarks].filter(Boolean).map(esc).join(' · ')}</div>
@@ -1062,6 +1083,12 @@ async function renderSettings() {
   } catch (e) {
     $view.innerHTML = emptyRow(e.message)
     return
+  }
+  let cover = { count: 0, bytes: 0 }
+  try {
+    cover = await api('/api/cover-cache')
+  } catch {
+    cover = { count: 0, bytes: 0 }
   }
 
   const favCount = getFavs().length
@@ -1122,6 +1149,16 @@ async function renderSettings() {
         </li>
         <li>
           <div class="usage-main">
+            <div class="usage-name">封面缓存 <span class="tag">本地磁盘</span></div>
+            <div class="hint">海报与详情封面，按图址哈希落盘复用</div>
+          </div>
+          <div class="usage-right">
+            <span class="usage-size">${cover.count} 张 · ${fmtSize(cover.bytes)}</span>
+            <button class="btn btn-ghost sm" id="clearCover">清除</button>
+          </div>
+        </li>
+        <li>
+          <div class="usage-main">
             <div class="usage-name">页面偏好 <span class="tag">localStorage</span></div>
             <div class="hint">当前源、分类、地区、年份、评分与排序选择</div>
           </div>
@@ -1132,8 +1169,11 @@ async function renderSettings() {
       </ul>
 
       <p class="setting-desc hint">
-        封面海报由浏览器直连上游图床展示，不写入本地缓存；媒体流不落本地库。
+        封面海报由本地后端缓存到本机磁盘，命中后不再重复回源；媒体流不落本地库。
         「清空采集库」会删除全部源、影片与选集，不可恢复；收藏与历史仅存当前浏览器，换浏览器 / 设备不同步。
+      </p>
+      <p class="gh-desc">
+        <a class="gh-link" href="${GITHUB_URL}" target="_blank" rel="noopener noreferrer">项目源码 · GitHub</a>
       </p>
     </div>
   `
@@ -1152,6 +1192,19 @@ async function renderSettings() {
       clearHist()
       toast('已清空播放历史')
       renderSettings()
+    }
+  }
+  const clearCover = document.getElementById('clearCover')
+  if (clearCover) {
+    clearCover.onclick = async () => {
+      if (!confirm('清空本地封面缓存？下次浏览将重新回源拉取。')) return
+      try {
+        await api('/api/cover-cache/clear', { method: 'POST' })
+        toast('已清空封面缓存')
+        renderSettings()
+      } catch (err) {
+        toast(err.message)
+      }
     }
   }
   const resetPrefs = document.getElementById('resetPrefs')

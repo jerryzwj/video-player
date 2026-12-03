@@ -33,7 +33,8 @@
     "asar": true,
     "files": [
       "electron/main.cjs",
-      "package.json"
+      "package.json",
+      "build/icon.png"
     ],
     "extraResources": [
       {

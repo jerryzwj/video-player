@@ -12,6 +12,7 @@ const { spawn, execFile } = require('node:child_process')
 const APP_NAME = '简·视频'
 const APP_ID = 'com.jerryzwj.jian-video'
 const DEFAULT_PORT = 28318
+const GITHUB_URL = 'https://github.com/jerryzwj/video-player'
 
 if (process.env.ELECTRON_RUN_AS_NODE) delete process.env.ELECTRON_RUN_AS_NODE
 app.setAppUserModelId(APP_ID)
@@ -239,6 +240,7 @@ function createTray(port) {
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: `显示 ${APP_NAME}`, click: showWindow },
     { label: '在浏览器打开', click: () => shell.openExternal(localUrl('/')) },
+    { label: '项目主页（GitHub）', click: () => shell.openExternal(GITHUB_URL) },
     { label: '打开数据目录', click: () => shell.openPath(paths.data) },
     { label: '打开日志目录', click: () => shell.openPath(paths.logs) },
     { type: 'separator' },
@@ -274,10 +276,11 @@ function buildMenu(port) {
             type: 'info',
             title: `关于 ${APP_NAME}`,
             message: `${APP_NAME} ${app.getVersion()}`,
-            detail: `本机访问：${localUrl('/')}\n局域网访问：\n${lanText}\n数据目录：${paths.data}`,
+            detail: `本机访问：${localUrl('/')}\n局域网访问：\n${lanText}\n数据目录：${paths.data}\n项目主页：${GITHUB_URL}`,
             buttons: ['知道了']
           })
-        }
+        },
+        { label: '项目主页（GitHub）', click: () => shell.openExternal(GITHUB_URL) }
       ]
     }
   ]

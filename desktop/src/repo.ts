@@ -59,6 +59,27 @@ export function deleteSource(id: number): void {
   db.prepare('DELETE FROM sources WHERE id = ?').run(id)
 }
 
+/** 清空某源采集的分类 / 影片 / 选集与 FTS 索引，保留源配置；重置同步状态 */
+export function clearSourceData(id: number): void {
+  withTx(() => {
+    db.prepare(
+      `DELETE FROM videos_fts WHERE video_id IN (SELECT v.id FROM videos v WHERE v.source_id = ?)`
+    ).run(id)
+    db.prepare(
+      `DELETE FROM episodes WHERE line_id IN (SELECT l.id FROM lines l WHERE l.video_id IN (SELECT v.id FROM videos v WHERE v.source_id = ?))`
+    ).run(id)
+    db.prepare(
+      `DELETE FROM lines WHERE video_id IN (SELECT v.id FROM videos v WHERE v.source_id = ?)`
+    ).run(id)
+    db.prepare('DELETE FROM videos WHERE source_id = ?').run(id)
+    db.prepare('DELETE FROM categories WHERE source_id = ?').run(id)
+    db
+      .prepare('UPDATE sources SET last_sync_at = NULL, status = NULL, message = NULL WHERE id = ?')
+      .run(id)
+  })
+  checkpoint('TRUNCATE')
+}
+
 /** 修改源名称 / 地址；地址被其他源占用时返回冲突提示，不写库 */
 export function updateSource(
   id: number,
