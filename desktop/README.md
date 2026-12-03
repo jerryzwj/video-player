@@ -48,6 +48,7 @@ npm start
 | `DATA_DIR` | `./data` | 数据库目录（程序目录下） |
 | `MAX_PAGES` | `1` | 单次采集每个分类默认翻页数；`0` 表示全量 |
 | `PAGE_SIZE` | `24` | 列表分页大小 |
+| `COLLECT_CONCURRENCY` | `3` | 采集分类级并发数，避免压垮上游源站 |
 
 ## API
 

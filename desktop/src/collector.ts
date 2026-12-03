@@ -1,5 +1,6 @@
 import { absolute, cleanText, playableLines, type Cat, type Drama } from './parse.js'
 import * as repo from './repo.js'
+import { COLLECT_CONCURRENCY } from './config.js'
 import type { SourceRow } from './db.js'
 
 const REQUEST_TIMEOUT = 10_000
@@ -101,6 +102,30 @@ export interface CollectOptions {
   days: number
 }
 
+/** 单个分类的局部采集计数 */
+interface TargetStats {
+  pages: number
+  videosNew: number
+  videosUpdated: number
+  episodes: number
+  skipped: number
+  errors: string[]
+}
+
+/** 有限并发池：按 concurrency 并发执行 items，结果保持原顺序 */
+async function runPool<T, R>(items: T[], concurrency: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const results: R[] = new Array(items.length)
+  let cursor = 0
+  const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (cursor < items.length) {
+      const i = cursor++
+      results[i] = await fn(items[i])
+    }
+  })
+  await Promise.all(workers)
+  return results
+}
+
 /**
  * 采集单个源入库。
  * - maxPages > 0 限制每个分类翻页数；0 全量翻页
@@ -138,7 +163,8 @@ export async function collectSource(source: SourceRow, opts: CollectOptions): Pr
   const targets: { tid: string; name: string }[] =
     cats.length > 0 ? cats.map((c) => ({ tid: c.id, name: c.name })) : [{ tid: '', name: '全部' }]
 
-  for (const target of targets) {
+  const targetStats = await runPool(targets, COLLECT_CONCURRENCY, async (target) => {
+    const st: TargetStats = { pages: 0, videosNew: 0, videosUpdated: 0, episodes: 0, skipped: 0, errors: [] }
     let page = 1
     let pageCount = 1
     while (true) {
@@ -146,13 +172,13 @@ export async function collectSource(source: SourceRow, opts: CollectOptions): Pr
       try {
         const { items, pageCount: pc } = await fetchList(source.url, page, target.tid)
         pageCount = pc
-        result.pages++
+        st.pages++
         let hadOld = false
         for (const drama of items) {
           const ts = tsOf(drama)
           if (cutoff > 0 && ts > 0 && ts < cutoff) {
             hadOld = true
-            result.skipped++
+            st.skipped++
             continue
           }
           const isNew = repo.upsertVideo({
@@ -172,18 +198,28 @@ export async function collectSource(source: SourceRow, opts: CollectOptions): Pr
             intro: drama.intro,
             lines: drama.lines
           })
-          if (isNew) result.videosNew++
-          else result.videosUpdated++
-          result.episodes += drama.lines.reduce((sum, l) => sum + l.episodes.length, 0)
+          if (isNew) st.videosNew++
+          else st.videosUpdated++
+          st.episodes += drama.lines.reduce((sum, l) => sum + l.episodes.length, 0)
         }
         // 倒序列表：本页已出现过期片，后续更旧，结束该分类
         if (hadOld) break
       } catch (e) {
-        result.errors.push(`[${target.name}] 第 ${page} 页：${e instanceof Error ? e.message : String(e)}`)
+        st.errors.push(`[${target.name}] 第 ${page} 页：${e instanceof Error ? e.message : String(e)}`)
       }
       if (page >= pageCount) break
       page++
     }
+    return st
+  })
+
+  for (const st of targetStats) {
+    result.pages += st.pages
+    result.videosNew += st.videosNew
+    result.videosUpdated += st.videosUpdated
+    result.episodes += st.episodes
+    result.skipped += st.skipped
+    result.errors.push(...st.errors)
   }
 
   repo.markSourceSync(source.id, result.errors.length ? 'error' : 'ok', result.errors[0] ?? null)

@@ -17,3 +17,6 @@ export const DEFAULT_MAX_PAGES = Number(process.env.MAX_PAGES || 1)
 
 /** 列表分页大小 */
 export const PAGE_SIZE = Number(process.env.PAGE_SIZE || 24)
+
+/** 采集分类级并发数；避免压垮上游源站 */
+export const COLLECT_CONCURRENCY = Math.max(1, Number(process.env.COLLECT_CONCURRENCY || 3))

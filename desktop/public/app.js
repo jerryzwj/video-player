@@ -6,6 +6,7 @@ const PAGE_SIZE = 24
 const EP_SIZE = 24
 const FAV_KEY = 'jian_vd_favs'
 const HIST_KEY = 'jian_vd_hist'
+const VIEW_KEY = 'jian_vd_view'
 
 // ---------- 工具 ----------
 const $view = document.getElementById('view')
@@ -158,10 +159,11 @@ function emptyRow(text) {
 }
 
 // ---------- 路由 ----------
+const savedView = loadStore(VIEW_KEY, {})
 const state = {
   // 首页
-  typeId: '',
-  sourceId: '',
+  typeId: savedView.typeId || '',
+  sourceId: savedView.sourceId || '',
   page: 1,
   // 详情
   detail: null,
@@ -169,6 +171,10 @@ const state = {
   activeEp: 0,
   epPage: 0,
   hls: null
+}
+
+function saveView() {
+  saveStore(VIEW_KEY, { sourceId: state.sourceId, typeId: state.typeId })
 }
 
 function parseHash() {
@@ -233,10 +239,23 @@ async function renderHome() {
     const sources = await api('/api/sources')
     const sourceList = sources.items
 
+    // 恢复的源若已被删除，回退到全部源
+    if (state.sourceId && !sourceList.some((s) => String(s.id) === state.sourceId)) {
+      state.sourceId = ''
+      state.typeId = ''
+    }
+
     // 分类随源走：只有选中具体源时才拉取并展示它自己的分类；全部源下 type_id 跨源不通用，不展示分类条
     const cats = state.sourceId
       ? await api('/api/categories?sourceId=' + encodeURIComponent(state.sourceId))
       : { items: [] }
+
+    // 有效分类：有影片且名称非空；当前选中分类若已失效则回退到全部
+    const validCats = cats.items.filter((c) => c.count > 0 && String(c.name || '').trim())
+    const validTypeIds = new Set(validCats.map((c) => String(c.type_id)))
+    if (state.typeId && !validTypeIds.has(state.typeId)) state.typeId = ''
+
+    saveView()
 
     const params = new URLSearchParams()
     if (state.typeId) params.set('typeId', state.typeId)
@@ -256,12 +275,10 @@ async function renderHome() {
     const catChips = state.sourceId
       ? [
           `<button class="chip ${state.typeId === '' ? 'active' : ''}" data-type="">全部</button>`,
-          ...cats.items
-            .filter((c) => c.count > 0 && String(c.name || '').trim())
-            .map(
-              (c) =>
-                `<button class="chip ${state.typeId === String(c.type_id) ? 'active' : ''}" data-type="${esc(c.type_id)}">${esc(c.name)}</button>`
-            )
+          ...validCats.map(
+            (c) =>
+              `<button class="chip ${state.typeId === String(c.type_id) ? 'active' : ''}" data-type="${esc(c.type_id)}">${esc(c.name)}</button>`
+          )
         ].join('')
       : ''
 
@@ -707,6 +724,7 @@ $view.addEventListener('click', (e) => {
     state.sourceId = srcChip.dataset.source || ''
     state.typeId = ''
     state.page = 1
+    saveView()
     renderHome()
     return
   }
@@ -714,6 +732,7 @@ $view.addEventListener('click', (e) => {
   if (chip) {
     state.typeId = chip.dataset.type
     state.page = 1
+    saveView()
     renderHome()
     return
   }
