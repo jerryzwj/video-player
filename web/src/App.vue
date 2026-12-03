@@ -64,7 +64,7 @@ async function doImportRemote() {
         <RouterLink to="/settings" class="nav-link" @click="onSettingsTap">设置</RouterLink>
       </nav>
 
-      <button class="btn dl-entry" :aria-label="'下载'" @click="downloadPanel.open = true">
+      <button class="btn top-action dl-entry" :aria-label="'下载'" @click="downloadPanel.open = true">
         <svg
           viewBox="0 0 24 24"
           width="18"
@@ -79,10 +79,26 @@ async function doImportRemote() {
           <path d="M7 10l5 5 5-5" />
           <path d="M4 21h16" />
         </svg>
+        <span>下载</span>
         <span v-if="activeCount()" class="dl-entry-badge">{{ activeCount() }}</span>
       </button>
 
-      <RouterLink to="/search" class="btn btn-primary nav-search">搜索</RouterLink>
+      <RouterLink to="/search" class="btn btn-primary top-action nav-search">
+        <svg
+          viewBox="0 0 24 24"
+          width="18"
+          height="18"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <circle cx="11" cy="11" r="7" />
+          <path d="M21 21l-4.3-4.3" />
+        </svg>
+        <span>搜索</span>
+      </RouterLink>
     </div>
   </header>
 
@@ -144,14 +160,24 @@ async function doImportRemote() {
   background: var(--accent-bg);
 }
 
+.top-action {
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 .nav-search {
   margin-left: 8px;
 }
 
 .dl-entry {
   position: relative;
-  display: inline-flex;
-  align-items: center;
 }
 
 .dl-entry-badge {
@@ -208,6 +234,12 @@ async function doImportRemote() {
   .brand {
     order: 1;
     flex-shrink: 0;
+  }
+  .top-action {
+    height: 36px;
+    padding: 0 12px;
+    font-size: 13px;
+    gap: 5px;
   }
   .dl-entry {
     order: 2;
