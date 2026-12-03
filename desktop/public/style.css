@@ -944,18 +944,6 @@ textarea {
   border-left: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  animation: dl-slide-in 0.2s ease;
-}
-
-@keyframes dl-slide-in {
-  from {
-    transform: translateX(40px);
-    opacity: 0;
-  }
-  to {
-    transform: translateX(0);
-    opacity: 1;
-  }
 }
 
 .dl-head {

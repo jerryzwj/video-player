@@ -16,7 +16,8 @@ const DL = {
   workers: 0,
   seq: 0,
   panelOpen: false,
-  panelEl: null
+  panelEl: null,
+  shellReady: false
 }
 
 // ---------- 持久化 ----------
@@ -66,6 +67,16 @@ for (const h of loadHistory()) {
 
 function notify() {
   for (const fn of DL.listeners) fn()
+}
+
+/** 进度更新合帧节流：分片并发下避免每片完成都全量重绘面板 */
+let progressTimer = null
+function scheduleProgressNotify() {
+  if (progressTimer) return
+  progressTimer = setTimeout(() => {
+    progressTimer = null
+    notify()
+  }, 120)
 }
 
 // ---------- 清单解析 / 分片下载 ----------
@@ -330,7 +341,7 @@ async function runWorker() {
           (p) => {
             task.done = p.done
             task.total = p.total
-            notify()
+            scheduleProgressNotify()
           },
           ctrl.signal
         )
@@ -471,10 +482,16 @@ function actionButtons(t) {
   }
 }
 
-function panelHtml() {
+function headActionsHtml(active, hasFinished) {
+  return (
+    (active ? '<button class="btn btn-ghost" id="dlCancelAll">全部取消</button>' : '') +
+    (hasFinished ? '<button class="btn btn-ghost" id="dlClearFinished">清除已完成</button>' : '') +
+    '<button class="dl-close" id="dlClose" aria-label="关闭">×</button>'
+  )
+}
+
+function listHtml() {
   const tasks = DL.tasks
-  const hasFinished = tasks.some((t) => t.status === 'done' || t.status === 'error' || t.status === 'canceled')
-  const active = activeCount()
   const items = tasks
     .map((t) => {
       const right =
@@ -494,19 +511,19 @@ function panelHtml() {
       </div>`
     })
     .join('')
+  return tasks.length ? items : '<div class="empty">暂无下载任务</div>'
+}
 
+/** 面板骨架：只在首次打开 / 关闭重开时挂载一次，进度刷新不再重建，避免闪烁 */
+function shellHtml() {
   return `
     <div class="dl-overlay" id="dlOverlay">
       <aside class="dl-panel">
         <header class="dl-head">
           <div class="dl-head-title">下载</div>
-          <div class="dl-head-actions">
-            ${active ? '<button class="btn btn-ghost" id="dlCancelAll">全部取消</button>' : ''}
-            ${hasFinished ? '<button class="btn btn-ghost" id="dlClearFinished">清除已完成</button>' : ''}
-            <button class="dl-close" id="dlClose" aria-label="关闭">×</button>
-          </div>
+          <div class="dl-head-actions" id="dlHeadActions"></div>
         </header>
-        <div class="dl-list">${tasks.length ? items : '<div class="empty">暂无下载任务</div>'}</div>
+        <div class="dl-list" id="dlList"></div>
       </aside>
     </div>`
 }
@@ -522,13 +539,32 @@ function escapeHtml(s) {
 
 function renderPanel() {
   if (!DL.panelEl) return
-  DL.panelEl.innerHTML = DL.panelOpen ? panelHtml() : ''
-  const overlay = document.getElementById('dlOverlay')
-  if (overlay) {
-    overlay.onclick = (e) => {
-      if (e.target === overlay) togglePanel(false)
+
+  if (!DL.panelOpen) {
+    DL.panelEl.innerHTML = ''
+    DL.shellReady = false
+    refreshBadge()
+    return
+  }
+
+  if (!DL.shellReady) {
+    DL.panelEl.innerHTML = shellHtml()
+    DL.shellReady = true
+    const overlay = document.getElementById('dlOverlay')
+    if (overlay) {
+      overlay.onclick = (e) => {
+        if (e.target === overlay) togglePanel(false)
+      }
     }
   }
+
+  const active = activeCount()
+  const hasFinished = DL.tasks.some((t) => t.status === 'done' || t.status === 'error' || t.status === 'canceled')
+  const headActions = document.getElementById('dlHeadActions')
+  if (headActions) headActions.innerHTML = headActionsHtml(active, hasFinished)
+  const list = document.getElementById('dlList')
+  if (list) list.innerHTML = listHtml()
+
   const close = document.getElementById('dlClose')
   if (close) close.onclick = () => togglePanel(false)
   const cancelAll = document.getElementById('dlCancelAll')
