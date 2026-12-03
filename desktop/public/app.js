@@ -445,6 +445,9 @@ function playEpisode(lineIdx, epIdx) {
       state.hls.loadSource(url)
       state.hls.attachMedia(video)
       state.hls.on(Hls.Events.MANIFEST_PARSED, () => video.play().catch(() => {}))
+      state.hls.on(Hls.Events.ERROR, (_evt, data) => {
+        if (data.fatal) toast('播放加载失败：' + (data.details || data.type))
+      })
     } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
       video.src = url
       video.play().catch(() => {})

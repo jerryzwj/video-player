@@ -12,6 +12,28 @@ function wrap(fn: Handler) {
   }
 }
 
+/** 把 m3u8 内的相对/绝对地址解析为上游绝对地址，再包一层同源代理，避免相对路径按页面 origin 解析导致 404 */
+function proxyHref(href: string, base: string): string {
+  const abs = new URL(href, base).href
+  return '/proxy?src=' + encodeURIComponent(abs)
+}
+
+function rewriteM3u8(text: string, base: string): string {
+  return text
+    .split(/\r?\n/)
+    .map((line) => {
+      const t = line.trim()
+      if (!t) return line
+      // 标签行：改写其中的 URI="..."（加密密钥、音轨、关键帧索引等）
+      if (t.startsWith('#')) {
+        return line.replace(/URI="([^"]+)"/g, (_m, href: string) => `URI="${proxyHref(href, base)}"`)
+      }
+      // 媒体/子流地址行
+      return proxyHref(t, base)
+    })
+    .join('\n')
+}
+
 export function registerRoutes(app: express.Express): void {
   // 媒体反代：同源转发 m3u8/ts/mp4 等直链，绕开采集站 CORS 与防盗链
   app.get(
@@ -30,6 +52,16 @@ export function registerRoutes(app: express.Express): void {
       res.status(upstream.status)
       const ct = upstream.headers.get('content-type')
       if (ct) res.setHeader('content-type', ct)
+
+      const isM3u8 = /mpegurl|m3u8/i.test(ct || '') || /\.m3u8(\?|#|$)/i.test(src)
+      if (isM3u8) {
+        // 播放列表：读取文本、改写内部地址后返回，保证子流/分片都走同源代理
+        const text = await upstream.text()
+        res.setHeader('content-type', 'application/vnd.apple.mpegurl')
+        res.send(rewriteM3u8(text, src))
+        return
+      }
+
       const body = upstream.body
       if (!body) {
         res.end()
