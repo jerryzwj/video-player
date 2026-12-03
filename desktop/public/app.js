@@ -129,12 +129,12 @@ function posterCard(v) {
   return `<a class="poster" href="#/detail/${v.id}">
     <div class="poster-pic">
       ${v.pic ? `<img src="${esc(v.pic)}" alt="" loading="lazy" onerror="this.style.display='none'">` : ''}
-      <div class="pic-fallback">${esc(v.name)}</div>
+      <div class="pic-fallback"></div>
       ${v.remarks ? `<span class="poster-remarks">${esc(v.remarks)}</span>` : ''}
-    </div>
-    <div class="poster-body">
-      <div class="poster-title">${esc(v.name)}</div>
-      ${sub ? `<div class="poster-sub">${esc(sub)}</div>` : ''}
+      <div class="poster-overlay">
+        <div class="poster-title">${esc(v.name)}</div>
+        ${sub ? `<div class="poster-sub">${esc(sub)}</div>` : ''}
+      </div>
     </div>
   </a>`
 }
