@@ -30,6 +30,11 @@
   box-sizing: border-box;
 }
 
+/* hidden 属性优先于类里的 display，避免编辑框/折叠面板默认撑开 */
+[hidden] {
+  display: none !important;
+}
+
 body {
   margin: 0;
   min-height: 100svh;
