@@ -595,6 +595,9 @@ function refreshDlBtn() {
   } else if (t.status === 'done') {
     btn.textContent = '✓ 已下载'
     btn.disabled = false
+  } else if (t.status === 'paused') {
+    btn.textContent = '已暂停'
+    btn.disabled = false
   } else {
     btn.textContent = '重试下载'
     btn.disabled = false

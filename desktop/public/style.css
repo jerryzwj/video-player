@@ -1100,16 +1100,28 @@ textarea {
   background: var(--bg-2);
 }
 
-.dl-cancel {
+.dl-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dl-btn {
   border: 1px solid var(--border);
   background: var(--bg-2);
   color: var(--text-sub);
   border-radius: var(--radius-sm);
   font-size: 12px;
   padding: 3px 10px;
+  white-space: nowrap;
 }
 
-.dl-cancel:hover {
+.dl-btn:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.dl-btn.danger:hover {
   color: var(--danger);
   border-color: var(--danger);
 }

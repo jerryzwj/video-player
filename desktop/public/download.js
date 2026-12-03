@@ -36,6 +36,7 @@ function persistHistory() {
       dramaName: t.dramaName,
       epName: t.epName,
       lineName: t.lineName,
+      url: t.url || '',
       status: t.status,
       error: t.error,
       createdAt: t.createdAt
@@ -54,7 +55,7 @@ for (const h of loadHistory()) {
     dramaName: h.dramaName,
     epName: h.epName,
     lineName: h.lineName,
-    url: '',
+    url: h.url || '',
     status: h.status,
     done: h.status === 'done' ? 1 : 0,
     total: 1,
@@ -257,7 +258,7 @@ function enqueue(items) {
     const idx = DL.tasks.findIndex((t) => `${t.dramaName}||${t.epName}` === key)
     if (idx >= 0) {
       const old = DL.tasks[idx]
-      if (old.status !== 'error' && old.status !== 'canceled') continue
+      if (old.status === 'running' || old.status === 'pending' || old.status === 'done') continue
       DL.tasks.splice(idx, 1)
     }
     DL.tasks.unshift({
@@ -312,9 +313,16 @@ async function runWorker() {
         if (!task.total) task.total = 1
         task.done = task.total
       } catch (e) {
-        if (ctrl.signal.aborted) {
-          task.status = 'canceled'
-          task.error = '已取消'
+        if (task.tombstone) {
+          // 用户在下载中删除：不回写状态，由 removeTask 直接移除
+        } else if (ctrl.signal.aborted) {
+          if (task.abortBy === 'pause') {
+            task.status = 'paused'
+            task.error = ''
+          } else {
+            task.status = 'canceled'
+            task.error = '已取消'
+          }
         } else {
           task.status = 'error'
           task.error = e instanceof Error ? e.message : '下载失败'
@@ -322,7 +330,7 @@ async function runWorker() {
       } finally {
         DL.controllers.delete(task.id)
       }
-      persistHistory()
+      if (!task.tombstone) persistHistory()
       notify()
     }
   } finally {
@@ -330,21 +338,60 @@ async function runWorker() {
   }
 }
 
-function cancelTask(id) {
+function pauseTask(id) {
+  const task = DL.tasks.find((t) => t.id === id)
+  if (!task || task.status !== 'running') return
+  task.abortBy = 'pause'
+  DL.controllers.get(id)?.abort()
+  notify()
+}
+
+function resumeTask(id) {
   const task = DL.tasks.find((t) => t.id === id)
   if (!task) return
-  if (task.status === 'pending') {
-    DL.tasks = DL.tasks.filter((t) => t.id !== id)
-  } else if (task.status === 'running') {
+  if (task.status !== 'paused' && task.status !== 'error' && task.status !== 'canceled') return
+  if (!task.url) {
+    task.status = 'error'
+    task.error = '链接已失效，请重新进入详情下载'
+    persistHistory()
+    notify()
+    return
+  }
+  task.status = 'pending'
+  task.done = 0
+  task.total = 0
+  task.error = ''
+  task.abortBy = ''
+  task.tombstone = false
+  pump()
+  notify()
+}
+
+function removeTask(id) {
+  const task = DL.tasks.find((t) => t.id === id)
+  if (!task) return
+  if (task.status === 'running') {
+    task.tombstone = true
+    task.abortBy = 'cancel'
     DL.controllers.get(id)?.abort()
   }
+  DL.tasks = DL.tasks.filter((t) => t.id !== id)
   persistHistory()
   notify()
 }
 
+// 兼容旧名：删除即取消
+const cancelTask = removeTask
+
 function cancelAll() {
+  DL.tasks.forEach((t) => {
+    if (t.status === 'running') {
+      t.tombstone = true
+      t.abortBy = 'cancel'
+    }
+  })
   DL.controllers.forEach((c) => c.abort())
-  DL.tasks = DL.tasks.filter((t) => t.status !== 'pending')
+  DL.tasks = DL.tasks.filter((t) => t.status !== 'pending' && t.status !== 'running')
   persistHistory()
   notify()
 }
@@ -373,9 +420,30 @@ function findTask(dramaName, epName) {
 const STATUS_TEXT = {
   pending: '排队中',
   running: '下载中',
+  paused: '已暂停',
   done: '已完成',
   error: '失败',
   canceled: '已取消'
+}
+
+function actionButtons(t) {
+  const btn = (action, label, cls = '') =>
+    `<button class="dl-btn ${cls}" data-dl-action="${action}" data-dl-id="${t.id}">${label}</button>`
+  switch (t.status) {
+    case 'running':
+      return btn('pause', '暂停') + btn('remove', '删除', 'danger')
+    case 'paused':
+      return btn('resume', '继续') + btn('remove', '删除', 'danger')
+    case 'pending':
+      return btn('remove', '删除', 'danger')
+    case 'error':
+    case 'canceled':
+      return btn('resume', '重试') + btn('remove', '删除', 'danger')
+    case 'done':
+      return btn('remove', '删除', 'danger')
+    default:
+      return ''
+  }
 }
 
 function panelHtml() {
@@ -385,21 +453,17 @@ function panelHtml() {
   const items = tasks
     .map((t) => {
       const right =
-        t.status === 'running'
+        t.status === 'running' || t.status === 'paused'
           ? `<div class="dl-bar"><div class="dl-bar-fill" style="width:${progressOf(t)}%"></div></div>
              <span class="dl-pct">${progressOf(t)}%</span>`
           : `<span class="dl-tag ${t.status}">${STATUS_TEXT[t.status]}</span>`
-      const cancel =
-        t.status === 'pending' || t.status === 'running'
-          ? `<button class="dl-cancel" data-dl-cancel="${t.id}">取消</button>`
-          : ''
       return `<div class="dl-item ${t.status}">
         <div class="dl-item-row">
           <div class="dl-item-main">
             <div class="dl-item-name">${escapeHtml(t.dramaName)} · ${escapeHtml(t.epName)}</div>
             <div class="dl-item-sub">${t.lineName ? `<span class="dl-line">${escapeHtml(t.lineName)}</span>` : ''}<span class="dl-status">${STATUS_TEXT[t.status]}</span></div>
           </div>
-          <div class="dl-item-right">${right}${cancel}</div>
+          <div class="dl-item-right">${right}<div class="dl-actions">${actionButtons(t)}</div></div>
         </div>
         ${t.error ? `<div class="dl-item-error">${escapeHtml(t.error)}</div>` : ''}
       </div>`
@@ -446,8 +510,14 @@ function renderPanel() {
   if (cancelAll) cancelAll.onclick = () => cancelAll()
   const clearFinished = document.getElementById('dlClearFinished')
   if (clearFinished) clearFinished.onclick = () => clearFinished()
-  DL.panelEl.querySelectorAll('[data-dl-cancel]').forEach((btn) => {
-    btn.onclick = () => cancelTask(btn.dataset.dlCancel)
+  DL.panelEl.querySelectorAll('[data-dl-action]').forEach((btn) => {
+    btn.onclick = () => {
+      const action = btn.dataset.dlAction
+      const id = btn.dataset.dlId
+      if (action === 'pause') pauseTask(id)
+      else if (action === 'resume') resumeTask(id)
+      else if (action === 'remove') removeTask(id)
+    }
   })
   refreshBadge()
 }
@@ -474,5 +544,18 @@ function initPanel() {
   DL.listeners.push(renderPanel)
   renderPanel()
 }
+
+// ---------- 对外接口挂到 DL ----------
+DL.enqueue = enqueue
+DL.findTask = findTask
+DL.progressOf = progressOf
+DL.activeCount = activeCount
+DL.pauseTask = pauseTask
+DL.resumeTask = resumeTask
+DL.removeTask = removeTask
+DL.cancelTask = cancelTask
+DL.cancelAll = cancelAll
+DL.clearFinished = clearFinished
+DL.togglePanel = togglePanel
 
 document.addEventListener('DOMContentLoaded', initPanel)
