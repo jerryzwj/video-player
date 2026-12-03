@@ -57,7 +57,7 @@ async function fetchJson(api: string, params: Record<string, string>): Promise<R
   throw lastErr instanceof Error ? lastErr : new Error('请求失败')
 }
 
-async function fetchCats(api: string): Promise<Cat[]> {
+export async function fetchRemoteCats(api: string): Promise<Cat[]> {
   const o = await fetchJson(api, { ac: 'list', pg: '1' })
   const arr: unknown[] = Array.isArray(o.class) ? (o.class as unknown[]) : []
   const out: Cat[] = []
@@ -183,30 +183,54 @@ export async function collectSource(source: SourceRow, opts: CollectOptions): Pr
   let cats: Cat[] = []
   let catsOk = true
   try {
-    cats = await fetchCats(source.url)
+    cats = await fetchRemoteCats(source.url)
   } catch (e) {
     catsOk = false
     result.errors.push(`分类拉取失败：${e instanceof Error ? e.message : String(e)}`)
   }
 
-  for (const c of cats) {
-    repo.upsertCategory(source.id, c.id, c.name, c.pid)
-    seenTypeIds.add(c.id)
+  // 归并映射：上游 type_id → 本地分类名；空 target 表示该上游分类不入库
+  const mappings = repo.listMappings(source.id)
+
+  interface Resolved {
+    upTid: string
+    localTypeId: string
+    localName: string
   }
-  result.categories = cats.length
+  let resolved: Resolved[]
+  if (cats.length > 0) {
+    resolved = []
+    for (const c of cats) {
+      if (mappings.has(c.id)) {
+        const target = (mappings.get(c.id) || '').trim()
+        if (!target) continue // 标记为不入库
+        resolved.push({ upTid: c.id, localTypeId: target, localName: target })
+      } else {
+        resolved.push({ upTid: c.id, localTypeId: c.id, localName: c.name })
+      }
+    }
+  } else {
+    resolved = [{ upTid: '', localTypeId: '', localName: '全部' }]
+  }
 
-  // 无分类时按未分类拉一次
-  const targets: { tid: string; name: string }[] =
-    cats.length > 0 ? cats.map((c) => ({ tid: c.id, name: c.name })) : [{ tid: '', name: '全部' }]
+  // 本地分类入库（按归并后的本地分类去重）
+  const seenLocal = new Set<string>()
+  for (const t of resolved) {
+    if (seenLocal.has(t.localTypeId)) continue
+    seenLocal.add(t.localTypeId)
+    repo.upsertCategory(source.id, t.localTypeId, t.localName, '')
+    seenTypeIds.add(t.localTypeId)
+  }
+  result.categories = resolved.length
 
-  const targetStats = await runPool(targets, COLLECT_CONCURRENCY, async (target) => {
+  const targetStats = await runPool(resolved, COLLECT_CONCURRENCY, async (target) => {
     const st: TargetStats = { pages: 0, videosNew: 0, videosUpdated: 0, episodes: 0, skipped: 0, errors: [] }
     let page = 1
     let pageCount = 1
     while (true) {
       if (maxPages > 0 && page > maxPages) break
       try {
-        const { items, pageCount: pc } = await fetchList(source.url, page, target.tid)
+        const { items, pageCount: pc } = await fetchList(source.url, page, target.upTid)
         pageCount = pc
         st.pages++
         let hadOld = false
@@ -225,7 +249,7 @@ export async function collectSource(source: SourceRow, opts: CollectOptions): Pr
           const isNew = repo.upsertVideo({
             sourceId: source.id,
             vodId: drama.id,
-            typeId: target.tid,
+            typeId: target.localTypeId,
             name: drama.name,
             pic: drama.pic,
             remarks: drama.remarks,
@@ -247,7 +271,7 @@ export async function collectSource(source: SourceRow, opts: CollectOptions): Pr
         // 倒序列表：本页已出现过期片，后续更旧，结束该分类
         if (hadOld) break
       } catch (e) {
-        st.errors.push(`[${target.name}] 第 ${page} 页：${e instanceof Error ? e.message : String(e)}`)
+        st.errors.push(`[${target.localName}] 第 ${page} 页：${e instanceof Error ? e.message : String(e)}`)
       }
       if (page >= pageCount) break
       page++

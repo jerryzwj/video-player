@@ -27,6 +27,16 @@ CREATE TABLE IF NOT EXISTS categories (
   FOREIGN KEY(source_id) REFERENCES sources(id) ON DELETE CASCADE
 );
 
+-- 分类归并映射：上游 type_id → 本地归并分类名；target 为空表示该上游分类不入库
+CREATE TABLE IF NOT EXISTS category_mappings (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  source_id INTEGER NOT NULL,
+  type_id TEXT NOT NULL,
+  target TEXT NOT NULL DEFAULT '',
+  UNIQUE(source_id, type_id),
+  FOREIGN KEY(source_id) REFERENCES sources(id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS videos (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   source_id INTEGER NOT NULL,

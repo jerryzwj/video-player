@@ -1,7 +1,8 @@
 import express, { type Request, type Response, type NextFunction } from 'express'
 import * as repo from './repo.js'
-import { collectSource } from './collector.js'
+import { collectSource, fetchRemoteCats } from './collector.js'
 import { parseSourceList } from './parse.js'
+import * as downloader from './downloader.js'
 import { DEFAULT_MAX_PAGES, PAGE_SIZE, COVER_DIR, COVER_PORT } from './config.js'
 import { createHash } from 'node:crypto'
 import {
@@ -318,6 +319,67 @@ export function registerRoutes(app: express.Express): void {
     })
   )
 
+  // 分类归并映射：拉取线上分类（失败退回库内分类），合并已有映射
+  app.get(
+    '/api/sources/:id/mappings',
+    wrap(async (req, res) => {
+      const id = Number(req.params.id)
+      if (!Number.isFinite(id)) {
+        res.status(400).json({ error: 'id 无效' })
+        return
+      }
+      const source = repo.getSource(id)
+      if (!source) {
+        res.status(404).json({ error: '源不存在' })
+        return
+      }
+      const mappings = repo.listMappings(id)
+      const byId = new Map<string, { typeId: string; name: string; target: string }>()
+      try {
+        const remote = await fetchRemoteCats(source.url)
+        for (const c of remote) {
+          byId.set(c.id, { typeId: c.id, name: c.name, target: mappings.get(c.id) ?? '' })
+        }
+      } catch {
+        // 线上拉取失败：用库内已有分类兜底
+      }
+      for (const c of repo.listCategories(id)) {
+        if (!byId.has(c.type_id)) {
+          byId.set(c.type_id, { typeId: c.type_id, name: c.name, target: mappings.get(c.type_id) ?? '' })
+        }
+      }
+      // 已保存但分类名未知的映射也要回显，避免重开弹窗丢失
+      for (const [tid, target] of mappings) {
+        if (!byId.has(tid)) byId.set(tid, { typeId: tid, name: tid, target })
+      }
+      res.json({ items: [...byId.values()] })
+    })
+  )
+
+  app.put(
+    '/api/sources/:id/mappings',
+    wrap((req, res) => {
+      const id = Number(req.params.id)
+      if (!Number.isFinite(id)) {
+        res.status(400).json({ error: 'id 无效' })
+        return
+      }
+      if (!repo.getSource(id)) {
+        res.status(404).json({ error: '源不存在' })
+        return
+      }
+      const list = (Array.isArray(req.body?.mappings) ? req.body.mappings : []) as {
+        typeId?: string
+        target?: string
+      }[]
+      const items = list
+        .map((m) => ({ typeId: String(m.typeId || '').trim(), target: String(m.target || '').trim() }))
+        .filter((m) => m.typeId)
+      repo.saveMappings(id, items)
+      res.json({ ok: true })
+    })
+  )
+
   app.put(
     '/api/sources/:id',
     wrap((req, res) => {
@@ -456,4 +518,52 @@ export function registerRoutes(app: express.Express): void {
       res.json({ item: detail })
     })
   )
+
+  // ---------- 下载队列（后端直接落盘） ----------
+  app.get('/api/downloads/dir', (_req, res) => {
+    res.json({ dir: downloader.getDownloadDir() })
+  })
+
+  app.get('/api/downloads', (_req, res) => {
+    res.json({ items: downloader.listTasks() })
+  })
+
+  app.post(
+    '/api/downloads',
+    wrap((req, res) => {
+      const items = (req.body?.items ?? []) as downloader.DownloadItem[]
+      if (!Array.isArray(items) || !items.length) {
+        res.status(400).json({ error: '下载条目为空' })
+        return
+      }
+      const added = downloader.enqueue(items)
+      res.json({ added, items: downloader.listTasks() })
+    })
+  )
+
+  app.post(
+    '/api/downloads/:id/:action',
+    wrap((req, res) => {
+      const id = String(req.params.id)
+      const action = String(req.params.action)
+      let ok = false
+      if (action === 'pause') ok = downloader.pauseTask(id)
+      else if (action === 'resume') ok = downloader.resumeTask(id)
+      else if (action === 'cancel') ok = downloader.cancelTask(id)
+      else {
+        res.status(400).json({ error: '未知操作' })
+        return
+      }
+      if (!ok) {
+        res.status(404).json({ error: '任务不存在或当前状态不可操作' })
+        return
+      }
+      res.json({ items: downloader.listTasks() })
+    })
+  )
+
+  app.post('/api/downloads/clear-finished', (_req, res) => {
+    downloader.clearFinished()
+    res.json({ items: downloader.listTasks() })
+  })
 }

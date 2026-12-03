@@ -736,6 +736,55 @@ textarea {
   border-color: var(--accent);
 }
 
+.map-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.map-row {
+  display: grid;
+  grid-template-columns: 32px 1fr 190px;
+  gap: 10px;
+  align-items: center;
+  background: var(--bg-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+}
+
+.map-check-wrap {
+  display: flex;
+  align-items: center;
+}
+
+.map-check {
+  accent-color: var(--accent);
+}
+
+.map-up {
+  font-size: 13px;
+  color: var(--text-sub);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.map-name {
+  background: var(--bg-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 7px 10px;
+  color: var(--text);
+  outline: none;
+}
+
+.map-name:focus {
+  border-color: var(--accent);
+}
+
 .source-edit {
   display: grid;
   grid-template-columns: 180px 1fr auto;
@@ -916,6 +965,13 @@ textarea {
   font-size: 13px;
   color: var(--text-sub);
   white-space: nowrap;
+}
+
+.usage-path {
+  white-space: normal;
+  max-width: 320px;
+  word-break: break-all;
+  text-align: right;
 }
 
 .btn.sm {
@@ -1245,6 +1301,25 @@ textarea {
 .dl-tag.canceled {
   color: var(--text-faint);
   background: var(--bg-2);
+}
+
+.dl-right-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+}
+
+.dl-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dl-seg-line {
+  font-size: 11px;
+  color: var(--text-faint);
+  white-space: nowrap;
 }
 
 .dl-actions {

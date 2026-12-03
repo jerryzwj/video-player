@@ -234,6 +234,36 @@ export function listCategories(sourceId?: number): CategoryRow[] {
     .all() as unknown as CategoryRow[]
 }
 
+// ---------- 分类归并映射 ----------
+
+export interface CategoryMapping {
+  typeId: string
+  /** 归并后的本地分类名；空字符串表示该上游分类不入库 */
+  target: string
+}
+
+/** 读取某源的映射：type_id → 本地归并名（空串=不入库）；无映射的分类不在表内 */
+export function listMappings(sourceId: number): Map<string, string> {
+  const rows = db
+    .prepare('SELECT type_id, target FROM category_mappings WHERE source_id = ?')
+    .all(sourceId) as { type_id: string; target: string }[]
+  const map = new Map<string, string>()
+  for (const r of rows) map.set(r.type_id, r.target)
+  return map
+}
+
+/** 整体替换某源的映射配置（事务）；未列出的上游分类回到默认（按原名入库） */
+export function saveMappings(sourceId: number, items: CategoryMapping[]): void {
+  withTx(() => {
+    db.prepare('DELETE FROM category_mappings WHERE source_id = ?').run(sourceId)
+    const stmt = db.prepare('INSERT INTO category_mappings (source_id, type_id, target) VALUES (?, ?, ?)')
+    for (const it of items) {
+      if (!it.typeId) continue
+      stmt.run(sourceId, it.typeId, (it.target || '').trim())
+    }
+  })
+}
+
 // ---------- 影片 / 线路 / 选集 ----------
 
 export interface VideoInput {
@@ -524,6 +554,7 @@ export function resetLibrary(): void {
     db.exec('DELETE FROM lines')
     db.exec('DELETE FROM videos')
     db.exec('DELETE FROM categories')
+    db.exec('DELETE FROM category_mappings')
     db.exec('DELETE FROM sources')
   })
   checkpoint('TRUNCATE')

@@ -759,6 +759,93 @@ function bindDetailEvents() {
 }
 
 // ---------- 源管理 ----------
+function closeMapModal() {
+  const old = document.getElementById('mapModal')
+  if (old) old.remove()
+}
+
+async function openMapModal(id) {
+  closeMapModal()
+  const mask = document.createElement('div')
+  mask.className = 'modal-mask'
+  mask.id = 'mapModal'
+  mask.innerHTML = `
+    <div class="modal-card" role="dialog" aria-modal="true">
+      <div class="modal-head">
+        <h3>分类映射</h3>
+        <button class="modal-x" type="button" data-close aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="modal-field">
+          <span class="modal-label">勾选入库；归入同一分类名即归并为一类；取消勾选或留空则该分类不入库。映射会保存在本地库，重新采集不丢失。</span>
+          <div class="map-list" id="mapList"><span class="hint">加载分类…</span></div>
+        </div>
+        <div class="modal-actions">
+          <button class="btn" type="button" data-close>取消</button>
+          <button class="btn btn-primary" id="mapSubmit" type="button">保存映射</button>
+        </div>
+      </div>
+    </div>`
+  document.body.appendChild(mask)
+
+  let items = []
+  try {
+    const data = await api('/api/sources/' + id + '/mappings')
+    items = data.items || []
+  } catch {
+    items = []
+  }
+
+  const list = document.getElementById('mapList')
+  if (!list) return
+  if (!items.length) {
+    list.innerHTML = '<span class="hint">该源暂无分类</span>'
+  } else {
+    list.innerHTML = items
+      .map(
+        (c) => `
+      <div class="map-row" data-tid="${esc(c.typeId)}">
+        <label class="map-check-wrap"><input type="checkbox" class="map-check" ${c.target !== '' ? 'checked' : ''}></label>
+        <span class="map-up">${esc(c.name)}</span>
+        <input class="map-name" type="text" placeholder="归入分类名" value="${esc(c.target || c.name)}">
+      </div>`
+      )
+      .join('')
+  }
+
+  const onKey = (e) => {
+    if (e.key === 'Escape') close()
+  }
+  const close = () => {
+    document.removeEventListener('keydown', onKey)
+    closeMapModal()
+  }
+  document.addEventListener('keydown', onKey)
+  mask.addEventListener('click', (e) => {
+    if (e.target === mask || e.target.closest('[data-close]')) close()
+  })
+
+  document.getElementById('mapSubmit').onclick = async () => {
+    const rows = [...list.querySelectorAll('.map-row')]
+    const mappings = rows.map((row) => {
+      const checked = row.querySelector('.map-check').checked
+      const name = row.querySelector('.map-name').value.trim()
+      return { typeId: row.dataset.tid, target: checked && name ? name : '' }
+    })
+    const submitBtn = document.getElementById('mapSubmit')
+    submitBtn.disabled = true
+    try {
+      await api('/api/sources/' + id + '/mappings', { method: 'PUT', body: JSON.stringify({ mappings }) })
+      close()
+      toast('分类映射已保存，下次采集生效')
+      renderSources()
+    } catch (err) {
+      toast(err.message)
+      submitBtn.disabled = false
+    }
+  }
+}
+
 function closeAddSourceModal() {
   const old = document.getElementById('addSourceModal')
   if (old) old.remove()
@@ -944,6 +1031,7 @@ function sourceCard(s) {
           <option value="0">全部</option>
         </select>
         <button class="btn" data-edit="${s.id}" ${running ? 'disabled' : ''}>修改</button>
+        <button class="btn" data-map="${s.id}" title="分类归并 / 是否入库" ${running ? 'disabled' : ''}>分类映射</button>
         <button class="btn btn-primary" data-collect="${s.id}" ${running ? 'disabled' : ''}>${running ? '采集中' : '开始采集'}</button>
         <button class="btn" data-clear="${s.id}" title="清空该源采集的影片 / 选集 / 分类，保留源配置" ${running ? 'disabled' : ''}>清数据</button>
         <button class="btn btn-danger" data-del="${s.id}" ${running ? 'disabled' : ''}>删除源</button>
@@ -972,6 +1060,7 @@ function bindSourceListEvents() {
   if (!list) return
   list.onclick = async (e) => {
     const collectBtn = e.target.closest('[data-collect]')
+    const mapBtn = e.target.closest('[data-map]')
     const delBtn = e.target.closest('[data-del]')
     const clearBtn = e.target.closest('[data-clear]')
     const editBtn = e.target.closest('[data-edit]')
@@ -1007,24 +1096,25 @@ function bindSourceListEvents() {
       return
     }
 
+    if (mapBtn) {
+      openMapModal(Number(mapBtn.dataset.map))
+      return
+    }
+
     if (collectBtn) {
+      const card = collectBtn.closest('.source-card')
       const id = Number(collectBtn.dataset.collect)
-      const days = Number(document.getElementById('days-' + id).value)
-      const box = document.getElementById('result-' + id)
+      const days = Number(card?.querySelector('#days-' + id)?.value ?? 7)
       collectBtn.disabled = true
-      box.hidden = false
-      box.innerHTML = '<span class="spinner" style="display:inline-block"></span> 采集中…'
       try {
-        await api('/api/collect', {
-          method: 'POST',
-          body: JSON.stringify({ sourceId: id, days, maxPages: 0 })
-        })
+        await api('/api/collect', { method: 'POST', body: JSON.stringify({ sourceId: id, days, maxPages: 0 }) })
         toast('已开始采集')
         renderSources()
       } catch (err) {
-        box.innerHTML = `<div class="err">${esc(err.message)}</div>`
+        toast(err.message)
         collectBtn.disabled = false
       }
+      return
     }
 
     if (clearBtn) {
@@ -1103,12 +1193,19 @@ function localStorageBytes() {
 async function renderSettings() {
   $view.innerHTML = loadingRow()
   let stat = { sources: 0, videos: 0, episodes: 0, dbSizeBytes: 0 }
+  let downloadDir = ''
   try {
     const health = await api('/api/health')
     stat = health.stats
   } catch (e) {
     $view.innerHTML = emptyRow(e.message)
     return
+  }
+  try {
+    const dir = await api('/api/downloads/dir')
+    downloadDir = dir.dir || ''
+  } catch {
+    downloadDir = ''
   }
   const favCount = getFavs().length
   const histCount = getHist().length
@@ -1144,6 +1241,15 @@ async function renderSettings() {
           </div>
           <div class="usage-right">
             <span class="usage-size">${stat.sources} 源 · ${stat.videos} 部 · ${stat.episodes} 集 · ${fmtSize(stat.dbSizeBytes)}</span>
+          </div>
+        </li>
+        <li>
+          <div class="usage-main">
+            <div class="usage-name">下载目录 <span class="tag">本地落盘</span></div>
+            <div class="hint">下载的视频直接保存到该目录</div>
+          </div>
+          <div class="usage-right">
+            <span class="usage-size usage-path">${esc(downloadDir)}</span>
           </div>
         </li>
         <li>

@@ -22,6 +22,10 @@ export const DB_PATH = process.env.DB_PATH || join(dataDir, 'library.sqlite')
 export const COVER_DIR = join(dataDir, 'covers')
 mkdirSync(COVER_DIR, { recursive: true })
 
+/** 下载视频落盘目录：客户端由后端队列直接保存到本机 */
+export const DOWNLOAD_DIR = process.env.DOWNLOAD_DIR || join(dataDir, 'downloads')
+mkdirSync(DOWNLOAD_DIR, { recursive: true })
+
 /** 单次采集默认最多翻页数；0 表示不限制（全量） */
 export const DEFAULT_MAX_PAGES = Number(process.env.MAX_PAGES || 1)
 
