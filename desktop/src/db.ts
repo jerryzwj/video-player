@@ -43,6 +43,8 @@ CREATE TABLE IF NOT EXISTS videos (
   actors TEXT NOT NULL DEFAULT '',
   intro TEXT NOT NULL DEFAULT '',
   meta TEXT NOT NULL DEFAULT '',
+  vod_time TEXT NOT NULL DEFAULT '',
+  vod_time_add INTEGER NOT NULL DEFAULT 0,
   first_seen_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   UNIQUE(source_id, vod_id),
@@ -73,6 +75,17 @@ CREATE VIRTUAL TABLE IF NOT EXISTS videos_fts USING fts5(
   intro
 );
 `)
+
+/** 旧库补列：缺列则 ALTER，不重建、不丢数据 */
+function ensureColumn(table: string, col: string, ddl: string): void {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as unknown as { name: string }[]
+  if (!cols.some((c) => c.name === col)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl}`)
+  }
+}
+
+ensureColumn('videos', 'vod_time', "vod_time TEXT NOT NULL DEFAULT ''")
+ensureColumn('videos', 'vod_time_add', 'vod_time_add INTEGER NOT NULL DEFAULT 0')
 
 export interface SourceRow {
   id: number
@@ -108,6 +121,8 @@ export interface VideoRow {
   actors: string
   intro: string
   meta: string
+  vod_time: string
+  vod_time_add: number
   first_seen_at: number
   updated_at: number
 }

@@ -41,6 +41,18 @@ function timeAgo(ts) {
   return `${day} 天前`
 }
 
+function fmtSize(bytes) {
+  if (!bytes || bytes <= 0) return '0 B'
+  const units = ['B', 'KB', 'MB', 'GB']
+  let i = 0
+  let n = bytes
+  while (n >= 1024 && i < units.length - 1) {
+    n /= 1024
+    i++
+  }
+  return `${n.toFixed(i === 0 ? 0 : 1)} ${units[i]}`
+}
+
 async function api(path, options) {
   const res = await fetch(path, {
     headers: { 'Content-Type': 'application/json' },
@@ -243,6 +255,7 @@ async function renderHome() {
         <div class="stat-item"><div class="num">${stat.sources}</div><div class="label">采集源</div></div>
         <div class="stat-item"><div class="num">${stat.videos}</div><div class="label">影片</div></div>
         <div class="stat-item"><div class="num">${stat.episodes}</div><div class="label">选集</div></div>
+        <div class="stat-item"><div class="num">${fmtSize(stat.dbSizeBytes)}</div><div class="label">库体积</div></div>
       </div>
       <div class="cat-bar" style="margin-top:18px">${catChips}</div>
       ${list.items.length ? `<div class="grid">${list.items.map(posterCard).join('')}</div>` : emptyRow('库内暂无影片，先到「源管理」添加并采集')}
@@ -495,11 +508,18 @@ function bindDetailEvents() {
 async function renderSources() {
   $view.innerHTML = loadingRow()
   try {
-    const data = await api('/api/sources')
+    const [data, health] = await Promise.all([api('/api/sources'), api('/api/health')])
     const sources = data.items
+    const stat = health.stats
 
     $view.innerHTML = `
       <div class="sources-wrap">
+        <div class="stat-row card">
+          <div class="stat-item"><div class="num">${stat.sources}</div><div class="label">采集源</div></div>
+          <div class="stat-item"><div class="num">${stat.videos}</div><div class="label">影片</div></div>
+          <div class="stat-item"><div class="num">${stat.episodes}</div><div class="label">选集</div></div>
+          <div class="stat-item"><div class="num">${fmtSize(stat.dbSizeBytes)}</div><div class="label">库体积</div></div>
+        </div>
         <form class="source-form card" id="sourceForm">
           <input id="srcName" type="text" placeholder="源名称（可选）" autocomplete="off">
           <input id="srcUrl" type="url" placeholder="采集源地址，如 https://example.com/api.php/provide/vod" autocomplete="off">
@@ -549,10 +569,12 @@ function sourceCard(s) {
       ${s.message ? `<span class="warn">${esc(s.message)}</span>` : ''}
     </div>
     <div class="source-actions">
-      <select id="scope-${s.id}" class="btn">
-        <option value="1">最近 1 页</option>
-        <option value="3">最近 3 页</option>
-        <option value="0">全量采集</option>
+      <select id="days-${s.id}" class="btn" title="采集时间范围">
+        <option value="1">近 1 天</option>
+        <option value="3">近 3 天</option>
+        <option value="7" selected>近 7 天</option>
+        <option value="30">近 30 天</option>
+        <option value="0">全部</option>
       </select>
       <button class="btn btn-primary" data-collect="${s.id}">开始采集</button>
       <button class="btn btn-danger" data-del="${s.id}">删除源</button>
@@ -570,7 +592,7 @@ function bindSourceListEvents() {
 
     if (collectBtn) {
       const id = Number(collectBtn.dataset.collect)
-      const scope = Number(document.getElementById('scope-' + id).value)
+      const days = Number(document.getElementById('days-' + id).value)
       const box = document.getElementById('result-' + id)
       collectBtn.disabled = true
       box.hidden = false
@@ -578,12 +600,15 @@ function bindSourceListEvents() {
       try {
         const data = await api('/api/collect', {
           method: 'POST',
-          body: JSON.stringify({ sourceId: id, maxPages: scope })
+          body: JSON.stringify({ sourceId: id, days, maxPages: 0 })
         })
         const r = data.result
+        const st = data.stats
         const errs = (r.errors || []).slice(0, 5)
+        const rangeText = days > 0 ? `近 ${days} 天` : '全部'
         box.innerHTML = `
-          <div>分类 ${r.categories} · 抓取 ${r.pages} 页 · 新增 ${r.videosNew} 部 · 更新 ${r.videosUpdated} 部 · 选集 ${r.episodes} 条</div>
+          <div>范围：${rangeText} · 抓取 ${r.pages} 页 · 新增 ${r.videosNew} 部 · 更新 ${r.videosUpdated} 部 · 选集 ${r.episodes} 条 · 跳过过期 ${r.skipped} 部</div>
+          <div>库内：影片 ${st.videos} · 选集 ${st.episodes} · 体积 ${fmtSize(st.dbSizeBytes)}</div>
           ${errs.length ? `<div class="err">${errs.map(esc).join('<br>')}</div>` : ''}
         `
         toast('采集完成')

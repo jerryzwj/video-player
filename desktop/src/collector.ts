@@ -56,6 +56,14 @@ async function fetchList(api: string, pg: number, tid: string): Promise<{ items:
       name: str(v, 'vod_name'),
       pic: absolute(str(v, 'vod_pic'), api),
       remarks: cleanText(str(v, 'vod_remarks')),
+      time: str(v, 'vod_time'),
+      timeAdd: toNum(v.vod_time_add),
+      pubdate: str(v, 'vod_pubdate'),
+      area: str(v, 'vod_area'),
+      lang: str(v, 'vod_lang'),
+      score: str(v, 'vod_score'),
+      actors: cleanText(str(v, 'vod_actor')),
+      intro: cleanText(str(v, 'vod_blurb') || str(v, 'vod_content')),
       lines: playableLines(str(v, 'vod_play_from'), str(v, 'vod_play_url'))
     })
   }
@@ -72,14 +80,35 @@ export interface CollectResult {
   videosNew: number
   videosUpdated: number
   episodes: number
+  skipped: number
   errors: string[]
 }
 
+/** 取影片更新时间戳（毫秒）；取不到返回 0，不参与日期过滤 */
+function tsOf(drama: Drama): number {
+  if (Number.isFinite(drama.timeAdd) && drama.timeAdd > 0) return drama.timeAdd * 1000
+  if (drama.time) {
+    const t = Date.parse(drama.time.replace(/-/g, '/'))
+    if (!Number.isNaN(t)) return t
+  }
+  return 0
+}
+
+export interface CollectOptions {
+  /** 每个分类最多翻页数；0 表示不限 */
+  maxPages: number
+  /** 只采集最近 N 天内更新的影片；0 表示全部 */
+  days: number
+}
+
 /**
- * 采集单个源入库。maxPages > 0 限制每个分类翻页数；0 表示全量。
+ * 采集单个源入库。
+ * - maxPages > 0 限制每个分类翻页数；0 全量翻页
+ * - days > 0 仅保留该天数内更新的影片；列表按时间倒序，遇旧片即提前结束该分类
  * 单页/单分类失败记入 errors，不中断整体。
  */
-export async function collectSource(source: SourceRow, maxPages: number): Promise<CollectResult> {
+export async function collectSource(source: SourceRow, opts: CollectOptions): Promise<CollectResult> {
+  const { maxPages, days } = opts
   const result: CollectResult = {
     sourceId: source.id,
     categories: 0,
@@ -87,8 +116,11 @@ export async function collectSource(source: SourceRow, maxPages: number): Promis
     videosNew: 0,
     videosUpdated: 0,
     episodes: 0,
+    skipped: 0,
     errors: []
   }
+
+  const cutoff = days > 0 ? Date.now() - days * 86_400_000 : 0
 
   let cats: Cat[] = []
   try {
@@ -115,7 +147,14 @@ export async function collectSource(source: SourceRow, maxPages: number): Promis
         const { items, pageCount: pc } = await fetchList(source.url, page, target.tid)
         pageCount = pc
         result.pages++
+        let hadOld = false
         for (const drama of items) {
+          const ts = tsOf(drama)
+          if (cutoff > 0 && ts > 0 && ts < cutoff) {
+            hadOld = true
+            result.skipped++
+            continue
+          }
           const isNew = repo.upsertVideo({
             sourceId: source.id,
             vodId: drama.id,
@@ -123,12 +162,22 @@ export async function collectSource(source: SourceRow, maxPages: number): Promis
             name: drama.name,
             pic: drama.pic,
             remarks: drama.remarks,
+            time: drama.time,
+            timeAdd: drama.timeAdd,
+            pubdate: drama.pubdate,
+            area: drama.area,
+            lang: drama.lang,
+            score: drama.score,
+            actors: drama.actors,
+            intro: drama.intro,
             lines: drama.lines
           })
           if (isNew) result.videosNew++
           else result.videosUpdated++
           result.episodes += drama.lines.reduce((sum, l) => sum + l.episodes.length, 0)
         }
+        // 倒序列表：本页已出现过期片，后续更旧，结束该分类
+        if (hadOld) break
       } catch (e) {
         result.errors.push(`[${target.name}] 第 ${page} 页：${e instanceof Error ? e.message : String(e)}`)
       }

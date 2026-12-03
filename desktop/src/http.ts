@@ -82,15 +82,20 @@ export function registerRoutes(app: express.Express): void {
   app.post(
     '/api/collect',
     wrap(async (req, res) => {
-      const { sourceId, maxPages } = (req.body ?? {}) as { sourceId?: number; maxPages?: number }
+      const { sourceId, maxPages, days } = (req.body ?? {}) as {
+        sourceId?: number
+        maxPages?: number
+        days?: number
+      }
       const source = repo.getSource(Number(sourceId))
       if (!source) {
         res.status(404).json({ error: '源不存在' })
         return
       }
       const limit = Number.isFinite(Number(maxPages)) ? Number(maxPages) : DEFAULT_MAX_PAGES
-      const result = await collectSource(source, limit)
-      res.json({ result })
+      const dayRange = Number.isFinite(Number(days)) ? Number(days) : 0
+      const result = await collectSource(source, { maxPages: limit, days: dayRange })
+      res.json({ result, stats: repo.stats() })
     })
   )
 

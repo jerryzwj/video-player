@@ -1,5 +1,7 @@
 import { db, type SourceRow, type CategoryRow, type VideoRow, type LineRow, type EpisodeRow } from './db.js'
 import { normalize, type Line } from './parse.js'
+import { DB_PATH } from './config.js'
+import { existsSync, statSync } from 'node:fs'
 
 // ---------- 源 ----------
 
@@ -63,6 +65,14 @@ export interface VideoInput {
   name: string
   pic: string
   remarks: string
+  time: string
+  timeAdd: number
+  pubdate: string
+  area: string
+  lang: string
+  score: string
+  actors: string
+  intro: string
   lines: Line[]
 }
 
@@ -109,26 +119,37 @@ export function upsertVideo(input: VideoInput): boolean {
 
   const now = Date.now()
   const norm = normalize(input.name)
+  const year = input.pubdate ? input.pubdate.slice(0, 4) : ''
 
   if (existing) {
     db.prepare(
-      `UPDATE videos SET type_id = ?, name = ?, norm_name = ?, pic = ?, remarks = ?, updated_at = ?
+      `UPDATE videos SET type_id = ?, name = ?, norm_name = ?, pic = ?, remarks = ?,
+         year = ?, area = ?, lang = ?, score = ?, actors = ?, intro = ?, vod_time = ?, vod_time_add = ?, updated_at = ?
        WHERE id = ?`
-    ).run(input.typeId, input.name, norm, input.pic, input.remarks, now, existing.id)
+    ).run(
+      input.typeId, input.name, norm, input.pic, input.remarks,
+      year, input.area, input.lang, input.score, input.actors, input.intro,
+      input.time, input.timeAdd, now, existing.id
+    )
     replaceLines(existing.id, input.lines)
-    syncFts(existing.id, input.name, existing.actors, existing.intro)
+    syncFts(existing.id, input.name, input.actors, input.intro)
     return false
   }
 
   const r = db
     .prepare(
-      `INSERT INTO videos (source_id, vod_id, type_id, name, norm_name, pic, remarks, first_seen_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO videos (source_id, vod_id, type_id, name, norm_name, pic, remarks,
+         year, area, lang, score, actors, intro, vod_time, vod_time_add, first_seen_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
-    .run(input.sourceId, input.vodId, input.typeId, input.name, norm, input.pic, input.remarks, now, now)
+    .run(
+      input.sourceId, input.vodId, input.typeId, input.name, norm, input.pic, input.remarks,
+      year, input.area, input.lang, input.score, input.actors, input.intro,
+      input.time, input.timeAdd, now, now
+    )
   const videoId = Number(r.lastInsertRowid)
   replaceLines(videoId, input.lines)
-  syncFts(videoId, input.name, '', '')
+  syncFts(videoId, input.name, input.actors, input.intro)
   return true
 }
 
@@ -204,9 +225,18 @@ export function getVideoDetail(id: number): VideoDetail | undefined {
   return { video, lines: detailLines }
 }
 
-export function stats(): { sources: number; videos: number; episodes: number } {
+function fileSize(p: string): number {
+  try {
+    return existsSync(p) ? statSync(p).size : 0
+  } catch {
+    return 0
+  }
+}
+
+export function stats(): { sources: number; videos: number; episodes: number; dbSizeBytes: number } {
   const sources = (db.prepare('SELECT COUNT(*) AS c FROM sources').get() as { c: number }).c
   const videos = (db.prepare('SELECT COUNT(*) AS c FROM videos').get() as { c: number }).c
   const episodes = (db.prepare('SELECT COUNT(*) AS c FROM episodes').get() as { c: number }).c
-  return { sources, videos, episodes }
+  const dbSizeBytes = fileSize(DB_PATH) + fileSize(`${DB_PATH}-wal`) + fileSize(`${DB_PATH}-shm`)
+  return { sources, videos, episodes, dbSizeBytes }
 }

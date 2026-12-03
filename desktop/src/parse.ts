@@ -29,6 +29,14 @@ export interface Drama {
   name: string
   pic: string
   remarks: string
+  time: string
+  timeAdd: number
+  pubdate: string
+  area: string
+  lang: string
+  score: string
+  actors: string
+  intro: string
   lines: Line[]
 }
 
