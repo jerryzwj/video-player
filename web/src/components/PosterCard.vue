@@ -88,4 +88,19 @@ function onPicError(e: Event) {
   overflow: hidden;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
 }
+
+@media (max-width: 640px) {
+  .poster-name {
+    font-size: 12px;
+    left: 6px;
+    right: 6px;
+    bottom: 6px;
+  }
+  .poster-remarks {
+    font-size: 10px;
+    right: 4px;
+    top: 4px;
+    padding: 1px 6px;
+  }
+}
 </style>

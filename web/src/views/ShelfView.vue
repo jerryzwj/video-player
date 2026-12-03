@@ -137,8 +137,19 @@ function remove(item: ShelfItem) {
     flex-shrink: 0;
   }
   .grid {
-    grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
-    gap: 12px;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+  }
+  .shelf-body {
+    padding: 8px;
+    gap: 4px;
+  }
+  .shelf-name {
+    font-size: 12px;
+  }
+  .remove {
+    padding: 3px 8px;
+    font-size: 11px;
   }
 }
 </style>
