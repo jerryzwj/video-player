@@ -249,7 +249,7 @@ textarea {
   flex-wrap: nowrap;
   overflow-x: auto;
   margin-bottom: 18px;
-  scrollbar-width: thin;
+  scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
   cursor: grab;
 }
@@ -260,12 +260,7 @@ textarea {
 }
 
 .cat-bar::-webkit-scrollbar {
-  height: 6px;
-}
-
-.cat-bar::-webkit-scrollbar-thumb {
-  background: var(--border);
-  border-radius: 999px;
+  display: none;
 }
 
 .source-bar {

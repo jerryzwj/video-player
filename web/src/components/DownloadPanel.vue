@@ -8,6 +8,8 @@ import {
   cancelTask,
   cancelAll,
   progressOf,
+  formatSpeed,
+  formatSize,
   type DownloadStatus
 } from '../store/downloads'
 
@@ -66,7 +68,11 @@ function statusText(s: DownloadStatus): string {
                 <div class="dl-item-name">{{ t.dramaName }} · {{ t.epName }}</div>
                 <div class="dl-item-sub">
                   <span v-if="t.lineName" class="dl-line">{{ t.lineName }}</span>
-                  <span class="dl-status">{{ statusText(t.status) }}</span>
+                  <template v-if="t.status === 'running'">
+                    <span class="dl-speed">{{ formatSpeed(t.speed) }}</span>
+                    <span v-if="t.bytes" class="dl-size">{{ formatSize(t.bytes) }}</span>
+                  </template>
+                  <span v-else class="dl-status">{{ statusText(t.status) }}</span>
                 </div>
               </div>
               <div class="dl-item-right">
@@ -214,10 +220,34 @@ function statusText(s: DownloadStatus): string {
   margin-top: 4px;
   font-size: 12px;
   color: var(--text-faint);
+  white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.dl-line {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
 }
 
 .dl-status {
   color: var(--text-sub);
+  white-space: nowrap;
+  flex: none;
+}
+
+.dl-speed {
+  color: var(--accent);
+  white-space: nowrap;
+  flex: none;
+}
+
+.dl-size {
+  color: var(--text-faint);
+  white-space: nowrap;
+  flex: none;
 }
 
 .dl-item-right {
@@ -228,7 +258,7 @@ function statusText(s: DownloadStatus): string {
 }
 
 .dl-bar {
-  width: 90px;
+  width: 64px;
   height: 6px;
   background: var(--border);
   border-radius: 999px;

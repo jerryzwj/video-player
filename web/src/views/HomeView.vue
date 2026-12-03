@@ -14,8 +14,14 @@ import {
 import type { Cat, Drama } from '../api/parse'
 import PosterCard from '../components/PosterCard.vue'
 import SourcePicker from '../components/SourcePicker.vue'
+import { useDragScroll } from '../composables/useDragScroll'
 
 const router = useRouter()
+const catsRef = ref<HTMLDivElement | null>(null)
+const catsDrag = useDragScroll()
+onMounted(() => {
+  if (catsRef.value) catsDrag.bind(catsRef.value)
+})
 
 const cats = ref<Cat[]>([])
 const activeCat = ref('')
@@ -176,7 +182,7 @@ onMounted(() => {
       <span class="hint">共 {{ total }} 部</span>
     </div>
 
-    <div v-if="cats.length" class="cats">
+    <div v-show="cats.length" ref="catsRef" class="cats">
       <button class="chip" :class="{ active: activeCat === '' }" @click="pickCat('')">全部</button>
       <button
         v-for="c in cats"
@@ -238,6 +244,12 @@ onMounted(() => {
   padding-bottom: 12px;
   margin-bottom: 16px;
   scrollbar-width: none;
+  cursor: grab;
+}
+
+.cats.grabbing {
+  cursor: grabbing;
+  user-select: none;
 }
 
 .cats::-webkit-scrollbar {

@@ -6,6 +6,7 @@
 export interface DownloadProgress {
   done: number
   total: number
+  bytes?: number
 }
 
 const CONCURRENCY = 5
@@ -145,25 +146,26 @@ async function downloadSegments(
   const buffers: ArrayBuffer[] = new Array(segments.length)
   let done = 0
   let cursor = 0
+  let bytesLoaded = 0
 
   async function worker() {
     while (cursor < segments.length) {
       const idx = cursor++
       const seg = segments[idx]
       const data = await fetchBuffer(seg.url, signal)
+      let out = data
       if (seg.key) {
         const iv = seg.iv ?? seqToIv(idx)
-        const plain = await crypto.subtle.decrypt(
+        out = await crypto.subtle.decrypt(
           { name: 'AES-CBC', iv: iv as BufferSource },
           seg.key,
           data
         )
-        buffers[idx] = plain
-      } else {
-        buffers[idx] = data
       }
+      buffers[idx] = out
+      bytesLoaded += out.byteLength
       done++
-      onProgress({ done, total: segments.length })
+      onProgress({ done, total: segments.length, bytes: bytesLoaded })
     }
   }
 
@@ -195,7 +197,7 @@ export async function downloadEpisode(
   if (!/\.m3u8(\?|#|$)/i.test(url)) {
     // 直链（mp4 / ts 等）
     const buf = await fetchBuffer(url, signal)
-    onProgress({ done: 1, total: 1 })
+    onProgress({ done: 1, total: 1, bytes: buf.byteLength })
     triggerDownload(new Blob([buf]), `${safeName(episodeName)}.mp4`)
     return
   }

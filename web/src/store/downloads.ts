@@ -12,6 +12,9 @@ export interface DownloadTask {
   status: DownloadStatus
   done: number
   total: number
+  bytes: number
+  speed: number
+  startedAt: number
   error: string
   createdAt: number
 }
@@ -68,6 +71,9 @@ for (const h of loadHistory()) {
     status: h.status,
     done: h.status === 'done' ? 1 : 0,
     total: 1,
+    bytes: 0,
+    speed: 0,
+    startedAt: 0,
     error: h.error,
     createdAt: h.createdAt
   })
@@ -105,6 +111,9 @@ export function enqueueDownloads(items: EnqueueItem[]): number {
       status: 'pending',
       done: 0,
       total: 0,
+      bytes: 0,
+      speed: 0,
+      startedAt: 0,
       error: '',
       createdAt: Date.now()
     })
@@ -136,14 +145,15 @@ async function runWorker(): Promise<void> {
           fileName,
           task.url,
           (p: DownloadProgress) => {
-            task.done = p.done
-            task.total = p.total
+            recordProgress(task, p)
           },
           ctrl.signal
         )
         task.status = 'done'
         if (!task.total) task.total = 1
         task.done = task.total
+        task.speed = 0
+        task.startedAt = 0
       } catch (e) {
         if (ctrl.signal.aborted) {
           task.status = 'canceled'
@@ -220,4 +230,26 @@ export function clearAll(): void {
 export function progressOf(t: DownloadTask): number {
   if (t.total <= 0) return 0
   return Math.min(100, Math.round((t.done / t.total) * 100))
+}
+
+/** 累计已下载字节并估算平均速度（B/s） */
+function recordProgress(task: DownloadTask, p: DownloadProgress): void {
+  task.done = p.done
+  task.total = p.total
+  task.bytes = p.bytes || 0
+  if (!task.startedAt) task.startedAt = Date.now()
+  const elapsed = (Date.now() - task.startedAt) / 1000
+  task.speed = elapsed >= 0.5 && task.bytes > 0 ? task.bytes / elapsed : 0
+}
+
+export function formatSpeed(bps: number): string {
+  if (!bps || bps < 1) return '0 KB/s'
+  if (bps >= 1024 * 1024) return (bps / 1024 / 1024).toFixed(1) + ' MB/s'
+  return Math.round(bps / 1024) + ' KB/s'
+}
+
+export function formatSize(bytes: number): string {
+  if (!bytes) return '0 MB'
+  if (bytes >= 1024 * 1024) return (bytes / 1024 / 1024).toFixed(1) + ' MB'
+  return Math.round(bytes / 1024) + ' KB'
 }
