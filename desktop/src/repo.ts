@@ -264,6 +264,19 @@ export function saveMappings(sourceId: number, items: CategoryMapping[]): void {
   })
 }
 
+// ---------- 键值设置 ----------
+
+export function getSetting(key: string): string {
+  const r = db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as { value: string } | undefined
+  return r?.value ?? ''
+}
+
+export function setSetting(key: string, value: string): void {
+  db
+    .prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+    .run(key, value)
+}
+
 // ---------- 影片 / 线路 / 选集 ----------
 
 export interface VideoInput {

@@ -770,7 +770,7 @@ async function openMapModal(id) {
   mask.className = 'modal-mask'
   mask.id = 'mapModal'
   mask.innerHTML = `
-    <div class="modal-card" role="dialog" aria-modal="true">
+    <div class="modal-card modal-card--lg" role="dialog" aria-modal="true">
       <div class="modal-head">
         <h3>分类映射</h3>
         <button class="modal-x" type="button" data-close aria-label="关闭">×</button>
@@ -1246,10 +1246,15 @@ async function renderSettings() {
         <li>
           <div class="usage-main">
             <div class="usage-name">下载目录 <span class="tag">本地落盘</span></div>
-            <div class="hint">下载的视频直接保存到该目录</div>
+            <div class="hint">下载的视频直接保存到该目录，可自定义位置</div>
           </div>
           <div class="usage-right">
             <span class="usage-size usage-path">${esc(downloadDir)}</span>
+            ${
+              window.desktop
+                ? `<button class="btn btn-ghost sm" id="dirOpenBtn">打开</button><button class="btn btn-ghost sm" id="dirChooseBtn">选择目录</button>`
+                : '<span class="hint">桌面端可选择目录</span>'
+            }
           </div>
         </li>
         <li>
@@ -1345,6 +1350,23 @@ async function renderSettings() {
         renderSettings()
       } catch {
         toast('当前环境不支持持久化锁定')
+      }
+    }
+  }
+
+  const dirOpenBtn = document.getElementById('dirOpenBtn')
+  if (dirOpenBtn) dirOpenBtn.onclick = () => window.desktop?.openDownloadDir()
+  const dirChooseBtn = document.getElementById('dirChooseBtn')
+  if (dirChooseBtn) {
+    dirChooseBtn.onclick = async () => {
+      const dir = await window.desktop?.pickDownloadDir()
+      if (!dir) return
+      try {
+        await api('/api/downloads/dir', { method: 'PUT', body: JSON.stringify({ dir }) })
+        toast('下载目录已更新')
+        renderSettings()
+      } catch (err) {
+        toast(err.message)
       }
     }
   }

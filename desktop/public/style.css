@@ -659,6 +659,20 @@ textarea {
   flex-direction: column;
   gap: 14px;
   padding: 18px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* 大弹窗：放大到不超过主页尺寸，右下角可拖拽调整大小 */
+.modal-card--lg {
+  width: min(680px, 92vw);
+  height: min(600px, 82vh);
+  min-width: 380px;
+  min-height: 340px;
+  max-width: 92vw;
+  max-height: 82vh;
+  resize: both;
 }
 
 .modal-field {
@@ -740,7 +754,8 @@ textarea {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-height: 240px;
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
 }
 

@@ -1,7 +1,7 @@
 // 简·视频 —— Windows 桌面端外壳
 // 职责：起内置 Express 本地服务 → 等就绪后开窗口；关窗收托盘，退出时一并停掉服务。
 // 服务监听 0.0.0.0，同局域网设备可用本机 IP + 端口访问。
-const { app, BrowserWindow, Menu, Tray, nativeImage, shell, dialog } = require('electron')
+const { app, BrowserWindow, Menu, Tray, nativeImage, shell, dialog, ipcMain } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs')
 const os = require('node:os')
@@ -182,7 +182,8 @@ function createWindow(port) {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      spellcheck: false
+      spellcheck: false,
+      preload: path.join(__dirname, 'preload.cjs')
     }
   })
   writeLog('[win] BrowserWindow 构造完成\n')
@@ -218,6 +219,35 @@ function createWindow(port) {
     return { action: 'allow' }
   })
 }
+
+// 向后端查询当前下载目录（主进程不直接读库，避免与子进程 DB 连接竞争）
+function fetchDownloadDir() {
+  return new Promise((resolve) => {
+    http.get(
+      { host: '127.0.0.1', port: serverPort, path: '/api/downloads/dir', timeout: 4000 },
+      (res) => {
+        let raw = ''
+        res.on('data', (d) => (raw += d))
+        res.on('end', () => {
+          try { resolve(JSON.parse(raw).dir || '') } catch { resolve('') }
+        })
+      }
+    ).on('error', () => resolve(''))
+  })
+}
+
+ipcMain.handle('desktop:pick-download-dir', async () => {
+  const r = await dialog.showOpenDialog(mainWindow, {
+    title: '选择视频下载目录',
+    properties: ['openDirectory', 'createDirectory']
+  })
+  return r.canceled ? null : r.filePaths[0]
+})
+
+ipcMain.handle('desktop:open-download-dir', async () => {
+  const dir = await fetchDownloadDir()
+  if (dir) await shell.openPath(dir)
+})
 
 function showWindow() {
   if (!mainWindow) {

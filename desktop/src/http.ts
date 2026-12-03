@@ -524,6 +524,18 @@ export function registerRoutes(app: express.Express): void {
     res.json({ dir: downloader.getDownloadDir() })
   })
 
+  app.put(
+    '/api/downloads/dir',
+    wrap((req, res) => {
+      const dir = String(req.body?.dir || '')
+      if (!downloader.setDownloadDir(dir)) {
+        res.status(400).json({ error: '目录无效，请选择本机绝对路径文件夹' })
+        return
+      }
+      res.json({ dir: downloader.getDownloadDir() })
+    })
+  )
+
   app.get('/api/downloads', (_req, res) => {
     res.json({ items: downloader.listTasks() })
   })

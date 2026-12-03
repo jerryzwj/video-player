@@ -1,6 +1,8 @@
 import { writeFile, mkdir } from 'node:fs/promises'
-import { join } from 'node:path'
+import { mkdirSync } from 'node:fs'
+import { join, isAbsolute } from 'node:path'
 import { DOWNLOAD_DIR } from './config.js'
+import * as repo from './repo.js'
 
 /**
  * 客户端下载队列：后端直接解析 m3u8 → 并发下载分片 → AES-128 解密 → 拼接落盘到本机目录。
@@ -36,6 +38,11 @@ const REQUEST_TIMEOUT = 15_000
 const tasks: DownloadTask[] = []
 let workers = 0
 let seq = 0
+
+// 下载落盘目录：优先持久化的自定义目录，否则默认 data/downloads
+const savedDir = repo.getSetting('download_dir')
+let currentDir = savedDir || DOWNLOAD_DIR
+mkdirSync(currentDir, { recursive: true })
 
 const subtle = globalThis.crypto.subtle
 
@@ -239,7 +246,7 @@ async function downloadEpisode(
   if (!/\.m3u8(\?|#|$)/i.test(url)) {
     const buf = await fetchBuffer(url, signal)
     onProgress({ done: 1, total: 1, bytes: buf.byteLength })
-    const filePath = join(DOWNLOAD_DIR, `${safeName(task.dramaName + '-' + task.epName)}.${ext}`)
+    const filePath = join(currentDir, `${safeName(task.dramaName + '-' + task.epName)}.${ext}`)
     await writeFile(filePath, Buffer.from(buf))
     task.localPath = filePath
     return
@@ -259,7 +266,7 @@ async function downloadEpisode(
   if (!segments.length) throw new Error('清单中没有可下载的分片')
 
   const parts = await downloadSegments(task, segments, onProgress, signal)
-  const filePath = join(DOWNLOAD_DIR, `${safeName(task.dramaName + '-' + task.epName)}.${ext}`)
+  const filePath = join(currentDir, `${safeName(task.dramaName + '-' + task.epName)}.${ext}`)
   await writeFile(filePath, Buffer.concat(parts.map((p) => Buffer.from(p))))
   task.localPath = filePath
 }
@@ -409,7 +416,17 @@ export function clearFinished(): void {
 }
 
 export function getDownloadDir(): string {
-  return DOWNLOAD_DIR
+  return currentDir
+}
+
+/** 切换下载落盘目录并持久化；拒绝空 / 相对路径，返回是否成功 */
+export function setDownloadDir(dir: string): boolean {
+  const d = (dir || '').trim()
+  if (!d || !isAbsolute(d)) return false
+  mkdirSync(d, { recursive: true })
+  currentDir = d
+  repo.setSetting('download_dir', d)
+  return true
 }
 
 export { mkdir as ensureDownloadDir }
