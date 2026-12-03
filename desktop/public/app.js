@@ -230,11 +230,7 @@ async function render() {
 async function renderHome() {
   $view.innerHTML = loadingRow()
   try {
-    const [health, sources] = await Promise.all([
-      api('/api/health'),
-      api('/api/sources')
-    ])
-    const stat = health.stats
+    const sources = await api('/api/sources')
     const sourceList = sources.items
 
     // 分类随源走：只有选中具体源时才拉取并展示它自己的分类；全部源下 type_id 跨源不通用，不展示分类条
@@ -268,12 +264,6 @@ async function renderHome() {
       : ''
 
     $view.innerHTML = `
-      <div class="stat-row card">
-        <div class="stat-item"><div class="num">${stat.sources}</div><div class="label">采集源</div></div>
-        <div class="stat-item"><div class="num">${stat.videos}</div><div class="label">影片</div></div>
-        <div class="stat-item"><div class="num">${stat.episodes}</div><div class="label">选集</div></div>
-        <div class="stat-item"><div class="num">${fmtSize(stat.dbSizeBytes)}</div><div class="label">库体积</div></div>
-      </div>
       <div class="cat-bar source-bar">${sourceChips}</div>
       ${catChips ? `<div class="cat-bar">${catChips}</div>` : ''}
       ${list.items.length ? `<div class="grid">${list.items.map(posterCard).join('')}</div>` : emptyRow('库内暂无影片，先到「源管理」添加并采集')}
@@ -290,11 +280,19 @@ async function renderSearch(wd) {
   try {
     const params = new URLSearchParams()
     if (wd) params.set('wd', wd)
+    if (state.sourceId) params.set('sourceId', state.sourceId)
     params.set('page', String(state.page))
     params.set('size', String(PAGE_SIZE))
     const list = await api('/api/videos?' + params.toString())
+
+    let scopeText = ''
+    if (state.sourceId) {
+      const sources = await api('/api/sources')
+      const s = sources.items.find((x) => String(x.id) === state.sourceId)
+      scopeText = s ? ` · 仅「${esc(s.name)}」` : ''
+    }
     $view.innerHTML = `
-      <h2 style="font-size:16px;margin:4px 0 14px">搜索「${esc(wd)}」 · 共 ${list.total} 部</h2>
+      <h2 style="font-size:16px;margin:4px 0 14px">搜索「${esc(wd)}」${scopeText} · 共 ${list.total} 部</h2>
       ${list.items.length ? `<div class="grid">${list.items.map(posterCard).join('')}</div>` : emptyRow('没有找到匹配的影片')}
       ${pagerHtml(list.page, list.size, list.total)}
     `
