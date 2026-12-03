@@ -123,6 +123,17 @@ textarea {
   background: var(--accent-bg);
 }
 
+.chip-running {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+
+.chip-running .spinner {
+  width: 14px;
+  height: 14px;
+}
+
 .empty {
   color: var(--text-faint);
   text-align: center;
@@ -1197,6 +1208,12 @@ textarea {
 
 .dl-speed {
   color: var(--accent);
+  white-space: nowrap;
+  flex: none;
+}
+
+.dl-seg {
+  color: var(--text-sub);
   white-space: nowrap;
   flex: none;
 }

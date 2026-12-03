@@ -139,6 +139,13 @@ export function markSourceSync(id: number, status: string, message: string | nul
   )
 }
 
+/** 启动时清理上次进程异常退出残留的「采集中」状态 */
+export function resetRunningSources(): void {
+  db
+    .prepare("UPDATE sources SET status = NULL, message = '上次采集未完成' WHERE status = 'running'")
+    .run()
+}
+
 export interface SourceStat {
   videos: number
   episodes: number

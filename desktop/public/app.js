@@ -29,13 +29,9 @@ function toast(msg) {
   toast._timer = setTimeout(() => (t.hidden = true), 2200)
 }
 
-/** 封面走独立端口的缓存层：未命中回源后落盘，命中直接读缓存；独立 origin 不占主 API 连接池 */
+/** 封面直连远程源图床（img 标签跨域可直接加载） */
 function coverUrl(pic) {
-  if (!pic) return ''
-  const base = state.coverPort
-    ? `${location.protocol}//${location.hostname}:${state.coverPort}`
-    : ''
-  return `${base}/cover?src=` + encodeURIComponent(pic)
+  return pic || ''
 }
 
 function timeAgo(ts) {
@@ -184,9 +180,7 @@ const state = {
   activeLine: 0,
   activeEp: 0,
   epPage: 0,
-  hls: null,
-  // 封面独立服务端口（由 /api/health 下发）
-  coverPort: null
+  hls: null
 }
 
 function saveView() {
@@ -228,6 +222,16 @@ function setNavActive(segs) {
   })
 }
 
+// 源管理页轮询：存在采集中的源时定时刷新状态，切走页面即清除
+let sourcePollTimer = null
+
+function clearSourcePoll() {
+  if (sourcePollTimer) {
+    clearTimeout(sourcePollTimer)
+    sourcePollTimer = null
+  }
+}
+
 function destroyPlayer() {
   if (state.hls) {
     state.hls.destroy()
@@ -243,6 +247,7 @@ function destroyPlayer() {
 
 async function render() {
   destroyPlayer()
+  clearSourcePoll()
   closeAddSourceModal()
   const { segs, query } = parseRoute()
   setNavActive(segs)
@@ -598,19 +603,25 @@ function playEpisode(lineIdx, epIdx) {
   if (!video) return
   const raw = ep.url || ''
   const isM3u8 = /\.m3u8(\?|#|$)/i.test(raw)
+  // m3u8 清单与分片走本机同源代理，绕开采集站 CORS 与防盗链；直链视频直接加载
+  const proxied = '/proxy?src=' + encodeURIComponent(raw)
 
-  // 视频流一律浏览器直连上游，不经本机代理 / 内网穿透；失败仅提示，不回退代理
   if (isM3u8) {
     if (window.Hls && Hls.isSupported()) {
-      state.hls = new Hls()
-      state.hls.loadSource(raw)
+      state.hls = new Hls({
+        // 预缓冲加长到 90 秒、上限 200MB，快进/倍速切换时不易卡顿；已播片段保留 30 秒回看
+        maxBufferLength: 90,
+        maxBufferSize: 200 * 1000 * 1000,
+        backBufferLength: 30
+      })
+      state.hls.loadSource(proxied)
       state.hls.attachMedia(video)
       state.hls.on(Hls.Events.MANIFEST_PARSED, () => video.play().catch(() => {}))
       state.hls.on(Hls.Events.ERROR, (_evt, data) => {
         if (data.fatal) toast('播放加载失败：' + (data.details || data.type))
       })
     } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-      video.src = raw
+      video.src = proxied
       video.play().catch(() => {})
     }
   } else {
@@ -895,31 +906,47 @@ async function renderSources() {
     document.getElementById('addSourceBtn').onclick = openAddSourceModal
 
     bindSourceListEvents()
+
+    // 仍有采集中的源：3 秒后回到本页则轮询刷新；切走则不打扰
+    const hasRunning = sources.some((s) => s.status === 'running')
+    clearSourcePoll()
+    if (hasRunning) {
+      sourcePollTimer = setTimeout(() => {
+        const { segs } = parseRoute()
+        if (segs[0] === 'admin' || segs[0] === 'sources') renderSources()
+        else sourcePollTimer = null
+      }, 3000)
+    }
   } catch (e) {
     $view.innerHTML = emptyRow(e.message)
   }
 }
 
 function sourceCard(s) {
-  const statusText = s.status === 'ok' ? '采集成功' : s.status === 'error' ? '采集失败' : '待采集'
+  const running = s.status === 'running'
+  const statusText =
+    s.status === 'ok' ? '采集成功' : s.status === 'error' ? '采集失败' : running ? '采集中…' : '待采集'
+  const statusChip = running
+    ? `<span class="chip chip-running"><span class="spinner" style="display:inline-block"></span> ${esc(statusText)}</span>`
+    : `<span class="chip">${esc(statusText)}</span>`
   return `<div class="source-card card" data-id="${s.id}">
     <div class="source-top">
       <div class="source-title-wrap">
         <span class="source-name">${esc(s.name)}</span>
-        <span class="chip">${esc(statusText)}</span>
+        ${statusChip}
       </div>
       <div class="source-actions">
-        <select id="days-${s.id}" class="btn" title="采集时间范围">
+        <select id="days-${s.id}" class="btn" title="采集时间范围" ${running ? 'disabled' : ''}>
           <option value="1">近 1 天</option>
           <option value="3">近 3 天</option>
           <option value="7" selected>近 7 天</option>
           <option value="30">近 30 天</option>
           <option value="0">全部</option>
         </select>
-        <button class="btn" data-edit="${s.id}">修改</button>
-        <button class="btn btn-primary" data-collect="${s.id}">开始采集</button>
-        <button class="btn" data-clear="${s.id}" title="清空该源采集的影片 / 选集 / 分类，保留源配置">清数据</button>
-        <button class="btn btn-danger" data-del="${s.id}">删除源</button>
+        <button class="btn" data-edit="${s.id}" ${running ? 'disabled' : ''}>修改</button>
+        <button class="btn btn-primary" data-collect="${s.id}" ${running ? 'disabled' : ''}>${running ? '采集中' : '开始采集'}</button>
+        <button class="btn" data-clear="${s.id}" title="清空该源采集的影片 / 选集 / 分类，保留源配置" ${running ? 'disabled' : ''}>清数据</button>
+        <button class="btn btn-danger" data-del="${s.id}" ${running ? 'disabled' : ''}>删除源</button>
       </div>
     </div>
     <div class="source-url">${esc(s.url)}</div>
@@ -933,7 +960,7 @@ function sourceCard(s) {
       <input id="edit-url-${s.id}" type="url" placeholder="采集源地址" value="${esc(s.url)}" autocomplete="off">
       <div class="source-actions">
         <button class="btn btn-primary" data-save="${s.id}">保存</button>
-        <button class="btn" data-cancel="${s.id}">取消</button>
+        <button class="btn btn" data-cancel="${s.id}">取消</button>
       </div>
     </div>
     <div class="collect-result" id="result-${s.id}" hidden></div>
@@ -988,23 +1015,14 @@ function bindSourceListEvents() {
       box.hidden = false
       box.innerHTML = '<span class="spinner" style="display:inline-block"></span> 采集中…'
       try {
-        const data = await api('/api/collect', {
+        await api('/api/collect', {
           method: 'POST',
           body: JSON.stringify({ sourceId: id, days, maxPages: 0 })
         })
-        const r = data.result
-        const st = data.stats
-        const errs = (r.errors || []).slice(0, 5)
-        const rangeText = days > 0 ? `近 ${days} 天` : '全部'
-        box.innerHTML = `
-          <div>范围：${rangeText} · 抓取 ${r.pages} 页 · 新增 ${r.videosNew} 部 · 更新 ${r.videosUpdated} 部 · 选集 ${r.episodes} 条 · 跳过过期 ${r.skipped} 部</div>
-          <div>库内：影片 ${st.videos} · 选集 ${st.episodes} · 体积 ${fmtSize(st.dbSizeBytes)}</div>
-          ${errs.length ? `<div class="err">${errs.map(esc).join('<br>')}</div>` : ''}
-        `
-        toast('采集完成')
+        toast('已开始采集')
+        renderSources()
       } catch (err) {
         box.innerHTML = `<div class="err">${esc(err.message)}</div>`
-      } finally {
         collectBtn.disabled = false
       }
     }
@@ -1092,13 +1110,6 @@ async function renderSettings() {
     $view.innerHTML = emptyRow(e.message)
     return
   }
-  let cover = { count: 0, bytes: 0 }
-  try {
-    cover = await api('/api/cover-cache')
-  } catch {
-    cover = { count: 0, bytes: 0 }
-  }
-
   const favCount = getFavs().length
   const histCount = getHist().length
   const lsBytes = localStorageBytes()
@@ -1157,16 +1168,6 @@ async function renderSettings() {
         </li>
         <li>
           <div class="usage-main">
-            <div class="usage-name">封面缓存 <span class="tag">本地磁盘</span></div>
-            <div class="hint">海报与详情封面，按图址哈希落盘复用</div>
-          </div>
-          <div class="usage-right">
-            <span class="usage-size">${cover.count} 张 · ${fmtSize(cover.bytes)}</span>
-            <button class="btn btn-ghost sm" id="clearCover">清除</button>
-          </div>
-        </li>
-        <li>
-          <div class="usage-main">
             <div class="usage-name">页面偏好 <span class="tag">localStorage</span></div>
             <div class="hint">当前源、分类、地区、年份、评分与排序选择</div>
           </div>
@@ -1177,7 +1178,7 @@ async function renderSettings() {
       </ul>
 
       <p class="setting-desc hint">
-        封面海报由本地后端缓存到本机磁盘，命中后不再重复回源；媒体流不落本地库。
+        封面海报直连远程源图床；媒体流不落本地库。
         「清空采集库」会删除全部源、影片与选集，不可恢复；收藏与历史仅存当前浏览器，换浏览器 / 设备不同步。
       </p>
       <p class="gh-desc">
@@ -1200,19 +1201,6 @@ async function renderSettings() {
       clearHist()
       toast('已清空播放历史')
       renderSettings()
-    }
-  }
-  const clearCover = document.getElementById('clearCover')
-  if (clearCover) {
-    clearCover.onclick = async () => {
-      if (!confirm('清空本地封面缓存？下次浏览将重新回源拉取。')) return
-      try {
-        await api('/api/cover-cache/clear', { method: 'POST' })
-        toast('已清空封面缓存')
-        renderSettings()
-      } catch (err) {
-        toast(err.message)
-      }
     }
   }
   const resetPrefs = document.getElementById('resetPrefs')
@@ -1314,14 +1302,4 @@ document.addEventListener('click', (e) => {
 
 window.addEventListener('popstate', render)
 
-// 启动先取服务配置（封面独立端口），再进入路由渲染
-async function boot() {
-  try {
-    const h = await api('/api/health')
-    if (h && h.coverPort) state.coverPort = h.coverPort
-  } catch {
-    /* 配置拉取失败则封面回退同源 */
-  }
-  render()
-}
-boot()
+render()

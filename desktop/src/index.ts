@@ -11,8 +11,9 @@ const publicDir = join(__dirname, '..', 'public')
 const app = express()
 app.use(express.json())
 
-// 启动：清理 FTS 孤儿索引并回收一段 WAL
+// 启动：清理 FTS 孤儿索引、回收一段 WAL、重置上次残留的采集中状态
 repo.cleanupFtsOrphans()
+repo.resetRunningSources()
 repo.checkpoint('PASSIVE')
 
 registerRoutes(app)

@@ -562,6 +562,9 @@ function headActionsHtml(active, hasFinished) {
 function subMeta(t) {
   const parts = []
   if (t.lineName) parts.push(`<span class="dl-line">${escapeHtml(t.lineName)}</span>`)
+  if (t.total > 0 && (t.status === 'running' || t.status === 'paused')) {
+    parts.push(`<span class="dl-seg">分片 ${t.done}/${t.total}</span>`)
+  }
   if (t.status === 'running') {
     parts.push(`<span class="dl-speed">${formatSpeed(t.speed)}</span>`)
     if (t.bytes) parts.push(`<span class="dl-size">${formatSize(t.bytes)}</span>`)

@@ -23,6 +23,42 @@ function wrap(fn: Handler) {
   }
 }
 
+/** 正在后台采集的源 ID 集合；同一源不重复触发 */
+const runningSources = new Set<number>()
+
+/** 把清单内的相对/绝对引用解析为上游绝对地址 */
+function resolveAbs(base: string, ref: string): string {
+  if (/^https?:\/\//i.test(ref)) return ref
+  try {
+    return new URL(ref, base).toString()
+  } catch {
+    return ref
+  }
+}
+
+/** 上游绝对地址改写为本机同源代理地址，绕开 CORS 与防盗链 */
+function toProxy(abs: string): string {
+  return '/proxy?src=' + encodeURIComponent(abs)
+}
+
+/** 重写 m3u8 清单：分片 / 子清单 / 密钥地址一律走本机代理；注释行原样保留 */
+function rewritePlaylist(body: string, base: string): string {
+  return body
+    .split(/\r?\n/)
+    .map((raw) => {
+      const line = raw.trim()
+      if (!line) return raw
+      if (line.startsWith('#EXT-X-KEY')) {
+        return line.replace(/URI="([^"]+)"/, (_m: string, uri: string) => {
+          return `URI="${toProxy(resolveAbs(base, uri))}"`
+        })
+      }
+      if (line.startsWith('#')) return raw
+      return toProxy(resolveAbs(base, line))
+    })
+    .join('\n')
+}
+
 /**
  * 封面独立服务：监听在 COVER_PORT，与主 API 分属不同 origin。
  * 封面回源/缓存走自己的连接池，不挤占主端口上的列表/详情/播放 API 连接。
@@ -165,11 +201,11 @@ export function registerRoutes(app: express.Express): void {
       if (ct) res.setHeader('content-type', ct)
 
       if (isM3u8) {
-        // 播放列表：原样透传文本，由前端按上游清单地址解析相对分片；清单可变，不缓存
+        // 播放列表：重写分片/子清单/密钥地址为本机代理，清单可变，不缓存
         res.setHeader('Cache-Control', 'no-cache')
         const text = await upstream.text()
         res.setHeader('content-type', 'application/vnd.apple.mpegurl')
-        res.send(text)
+        res.send(rewritePlaylist(text, src))
         return
       }
 
@@ -361,9 +397,28 @@ export function registerRoutes(app: express.Express): void {
       }
       const limit = Number.isFinite(Number(maxPages)) ? Number(maxPages) : DEFAULT_MAX_PAGES
       const dayRange = Number.isFinite(Number(days)) ? Number(days) : 0
-      const result = await collectSource(source, { maxPages: limit, days: dayRange })
-      repo.checkpoint('TRUNCATE')
-      res.json({ result, stats: repo.stats() })
+      const sid = source.id
+
+      if (runningSources.has(sid)) {
+        res.status(409).json({ error: '该源正在采集中，请稍候' })
+        return
+      }
+
+      // 后台异步采集：立即返回，前端轮询源状态即可看到「采集中 → 成功/失败」
+      runningSources.add(sid)
+      repo.markSourceSync(sid, 'running', '采集中…')
+      res.json({ status: 'running', sourceId: sid })
+
+      void collectSource(source, { maxPages: limit, days: dayRange })
+        .then(() => {
+          repo.checkpoint('TRUNCATE')
+        })
+        .catch((e: unknown) => {
+          repo.markSourceSync(sid, 'error', e instanceof Error ? e.message : String(e))
+        })
+        .finally(() => {
+          runningSources.delete(sid)
+        })
     })
   )
 
