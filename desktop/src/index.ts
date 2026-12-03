@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import { registerRoutes } from './http.js'
 import * as repo from './repo.js'
-import { PORT } from './config.js'
+import { PORT, HOST } from './config.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const publicDir = join(__dirname, '..', 'public')
@@ -34,6 +34,6 @@ app.use((err: unknown, _req: express.Request, res: express.Response, _next: expr
   res.status(500).json({ error: err instanceof Error ? err.message : '服务器错误' })
 })
 
-app.listen(PORT, () => {
-  console.log(`简·影视库 本地端已启动：http://127.0.0.1:${PORT}`)
+app.listen(PORT, HOST, () => {
+  console.log(`简·影视库 本地端已启动：http://${HOST}:${PORT}`)
 })

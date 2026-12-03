@@ -1,6 +1,8 @@
 # 依赖与构建产物
 node_modules/
 dist/
+runtime/
+dist-installer/
 
 # 本地数据库文件（0 运维单文件，不入库）
 data/
@@ -12,3 +14,7 @@ data/
 # 日志
 logs/
 *.log
+
+# 应用图标等构建资源需入库（根 .gitignore 的 build/ 面向 android，这里取反）
+!build/
+!build/**

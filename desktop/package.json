@@ -1,12 +1,20 @@
 {
   "name": "jian-video-desktop",
-  "private": true,
   "version": "1.0.0",
+  "description": "简·视频 — Windows 桌面端影视库（内置本地服务，支持局域网访问）",
+  "main": "electron/main.cjs",
   "type": "module",
+  "author": "jerryzwj <admin@wenjun.eu.org>",
+  "license": "MIT",
+  "private": true,
   "scripts": {
     "dev": "tsx src/index.ts",
     "build": "tsc -p tsconfig.json",
-    "start": "node dist/index.js"
+    "start": "node dist/index.js",
+    "prep": "node electron/prepare-runtime.mjs",
+    "electron": "npm run build && npm run prep && electron .",
+    "dir": "npm run build && npm run prep && electron-builder --win dir",
+    "dist": "npm run build && npm run prep && electron-builder --win nsis"
   },
   "dependencies": {
     "express": "^4.21.2"
@@ -14,7 +22,57 @@
   "devDependencies": {
     "@types/express": "^4.17.21",
     "@types/node": "^22.10.0",
+    "electron": "^36.0.0",
+    "electron-builder": "^25.1.8",
     "tsx": "^4.19.2",
     "typescript": "~6.0.3"
+  },
+  "build": {
+    "appId": "com.jerryzwj.jian-video",
+    "productName": "简·视频",
+    "asar": true,
+    "files": [
+      "electron/main.cjs",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "runtime",
+        "to": "runtime",
+        "filter": [
+          "**/*",
+          "!**/*.map"
+        ]
+      }
+    ],
+    "directories": {
+      "output": "dist-installer",
+      "buildResources": "build"
+    },
+    "win": {
+      "icon": "build/icon.png",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "简·视频-${version}-安装版.${ext}",
+      "shortcutName": "简·视频",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "deleteAppDataOnUninstall": false,
+      "runAfterFinish": true
+    },
+    "compression": "normal"
   }
 }

@@ -7,6 +7,9 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
 /** 服务端口，避开 Web 端 28317 */
 export const PORT = Number(process.env.PORT || 28318)
 
+/** 监听地址：默认 0.0.0.0，允许局域网内其他设备用本机 IP 访问 */
+export const HOST = process.env.HOST || '0.0.0.0'
+
 /** SQLite 单文件路径，目录自动创建 */
 const dataDir = process.env.DATA_DIR || join(__dirname, '..', 'data')
 mkdirSync(dataDir, { recursive: true })

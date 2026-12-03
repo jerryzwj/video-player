@@ -40,6 +40,25 @@ npm start
 
 启动后浏览器访问 `http://127.0.0.1:28318/`，前端页面与本地后端同源：首页分类浏览、关键词搜索、详情播放与选集、收藏与播放历史、源管理与手动采集。
 
+## Windows 安装版打包（Electron + NSIS）
+
+```bash
+npm install
+
+# 组装运行时（dist 编译产物 + public 前端 + 生产依赖 → runtime/）
+npm run prep
+
+# 打目录版（免安装解压目录，校验用）
+npm run dir
+
+# 打 NSIS 安装版（产出 dist-installer/简·视频-<version>-安装版.exe）
+npm run dist
+```
+
+- 内置 Express 本地服务监听 `0.0.0.0:28318`，同局域网设备可用本机 IP + 端口访问。
+- 数据目录：安装版落 `%APPDATA%\<应用名>\data`；解压版若所在目录可写则随程序目录 `data/`。
+- 打包需联网下载 Electron 二进制，国内可设镜像：`ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`。
+
 环境变量（可选）：
 
 | 变量 | 默认 | 说明 |
