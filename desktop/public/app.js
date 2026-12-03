@@ -750,20 +750,39 @@ function openAddSourceModal() {
         <h3>添加采集源</h3>
         <button class="modal-x" type="button" data-close aria-label="关闭">×</button>
       </div>
-      <form id="addSourceForm" class="modal-body">
-        <label class="modal-field">
-          <span class="modal-label">源名称（可选）</span>
-          <input id="addSrcName" type="text" placeholder="如 最大资源网" autocomplete="off">
-        </label>
-        <label class="modal-field">
-          <span class="modal-label">源地址</span>
-          <input id="addSrcUrl" type="url" placeholder="https://example.com/api.php/provide/vod" autocomplete="off">
-        </label>
-        <div class="modal-actions">
-          <button class="btn" type="button" data-close>取消</button>
-          <button class="btn btn-primary" type="submit">保存</button>
+      <div class="modal-body">
+        <form id="addSourceForm">
+          <label class="modal-field">
+            <span class="modal-label">源名称（可选）</span>
+            <input id="addSrcName" type="text" placeholder="如 最大资源网" autocomplete="off">
+          </label>
+          <label class="modal-field">
+            <span class="modal-label">源地址</span>
+            <input id="addSrcUrl" type="url" placeholder="https://example.com/api.php/provide/vod" autocomplete="off">
+          </label>
+          <div class="modal-actions">
+            <button class="btn" type="button" data-close>取消</button>
+            <button class="btn btn-primary" type="submit">保存</button>
+          </div>
+        </form>
+
+        <div class="modal-divider">批量导入</div>
+
+        <div class="bulk-import">
+          <label class="modal-field">
+            <span class="modal-label">远程清单地址（可选）</span>
+            <input id="importUrl" type="url" placeholder="https://…/源集合.json" autocomplete="off">
+          </label>
+          <label class="modal-field">
+            <span class="modal-label">或粘贴源集合 JSON</span>
+            <textarea id="importJson" rows="4" placeholder='[{"name":"示例","url":"https://..."}]'></textarea>
+          </label>
+          <div class="modal-actions">
+            <button class="btn btn-primary" type="button" id="importBtn">导入源</button>
+          </div>
+          <div class="collect-result" id="importResult" hidden></div>
         </div>
-      </form>
+      </div>
     </div>`
   document.body.appendChild(mask)
 
@@ -797,6 +816,35 @@ function openAddSourceModal() {
       submitBtn.disabled = false
     }
   }
+
+  const importBtn = document.getElementById('importBtn')
+  const box = document.getElementById('importResult')
+  importBtn.onclick = async () => {
+    const remoteUrl = document.getElementById('importUrl').value.trim()
+    const json = document.getElementById('importJson').value.trim()
+    if (!remoteUrl && !json) return toast('请填写远程清单地址或粘贴 JSON')
+    let body
+    try {
+      body = remoteUrl ? { remoteUrl } : { items: JSON.parse(json) }
+    } catch {
+      return toast('JSON 格式有误')
+    }
+    box.hidden = false
+    box.innerHTML = '<span class="spinner" style="display:inline-block"></span> 导入中…'
+    importBtn.disabled = true
+    try {
+      const data = await api('/api/sources/import', { method: 'POST', body: JSON.stringify(body) })
+      const r = data.result
+      box.innerHTML = `解析 ${data.total} 个 · 新增 ${r.added} · 更新 ${r.updated} · 跳过 ${r.skipped}`
+      toast('导入完成')
+      renderSources()
+    } catch (err) {
+      box.innerHTML = `<div class="err">${esc(err.message)}</div>`
+    } finally {
+      importBtn.disabled = false
+    }
+  }
+
   document.getElementById('addSrcUrl').focus()
 }
 
@@ -819,17 +867,6 @@ async function renderSources() {
           <div class="stat-item"><div class="num">${stat.episodes}</div><div class="label">选集</div></div>
           <div class="stat-item"><div class="num">${fmtSize(stat.dbSizeBytes)}</div><div class="label">库体积</div></div>
         </div>
-        <div class="card import-panel">
-          <button class="btn" id="toggleImport" type="button">批量导入 ▾</button>
-          <div class="import-body" id="importBody" hidden>
-            <input id="importUrl" type="url" placeholder="远程源清单地址（可选）" autocomplete="off">
-            <textarea id="importJson" rows="4" placeholder="或粘贴源集合 JSON：[{&quot;name&quot;:&quot;示例&quot;,&quot;url&quot;:&quot;https://...&quot;}]"></textarea>
-            <div class="source-actions">
-              <button class="btn btn-primary" id="importBtn" type="button">导入源</button>
-            </div>
-            <div class="collect-result" id="importResult" hidden></div>
-          </div>
-        </div>
         <div class="source-list" id="sourceList"></div>
       </div>
     `
@@ -842,34 +879,6 @@ async function renderSources() {
     }
 
     document.getElementById('addSourceBtn').onclick = openAddSourceModal
-
-    const importBody = document.getElementById('importBody')
-    document.getElementById('toggleImport').onclick = () => {
-      importBody.hidden = !importBody.hidden
-    }
-    document.getElementById('importBtn').onclick = async () => {
-      const remoteUrl = document.getElementById('importUrl').value.trim()
-      const json = document.getElementById('importJson').value.trim()
-      const box = document.getElementById('importResult')
-      if (!remoteUrl && !json) return toast('请填写远程清单地址或粘贴 JSON')
-      let body
-      try {
-        body = remoteUrl ? { remoteUrl } : { items: JSON.parse(json) }
-      } catch {
-        return toast('JSON 格式有误')
-      }
-      box.hidden = false
-      box.innerHTML = '<span class="spinner" style="display:inline-block"></span> 导入中…'
-      try {
-        const data = await api('/api/sources/import', { method: 'POST', body: JSON.stringify(body) })
-        const r = data.result
-        box.innerHTML = `解析 ${data.total} 个 · 新增 ${r.added} · 更新 ${r.updated} · 跳过 ${r.skipped}`
-        toast('导入完成')
-        renderSources()
-      } catch (err) {
-        box.innerHTML = `<div class="err">${esc(err.message)}</div>`
-      }
-    }
 
     bindSourceListEvents()
   } catch (e) {

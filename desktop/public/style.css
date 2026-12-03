@@ -681,19 +681,31 @@ textarea {
   margin-top: 4px;
 }
 
-.import-panel {
-  padding: 16px;
+.modal-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-sub);
+  font-size: 13px;
+  margin: 2px 0;
 }
 
-.import-body {
+.modal-divider::before,
+.modal-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+.bulk-import {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  margin-top: 12px;
 }
 
-.import-body input,
-.import-body textarea {
+.bulk-import input,
+.bulk-import textarea {
   background: var(--bg-3);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
@@ -702,10 +714,15 @@ textarea {
   outline: none;
 }
 
-.import-body textarea {
+.bulk-import textarea {
   resize: vertical;
   font-family: var(--mono);
   font-size: 12px;
+}
+
+.bulk-import input:focus,
+.bulk-import textarea:focus {
+  border-color: var(--accent);
 }
 
 .source-edit {
