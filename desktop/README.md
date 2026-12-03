@@ -1,0 +1,68 @@
+# 简·影视库（本地端）
+
+本地部署的影视库后端：把采集源的分类、影片、选集拉取后存入本地 SQLite 单文件，所有浏览与搜索都基于本地库，可手动触发采集增量更新。
+
+- 运行时：Node 22+（使用内置 `node:sqlite`，无需单独安装数据库服务）
+- 语言：TypeScript + Express
+- 数据库：`data/library.sqlite` 单文件，位于程序安装目录下的 `data/` 子目录，随目录备份即可
+
+## 目录
+
+```
+desktop/
+  src/
+    config.ts      端口、数据库路径、分页与默认翻页数
+    db.ts          建表、FTS5 全文索引、连接实例
+    parse.ts       采集协议解析纯函数（FFZY / 苹果 CMS）
+    collector.ts   采集器：拉分类/列表，限页，增量入库，错误隔离
+    repo.ts        数据读写：源/分类/影片/线路/选集，列表与搜索
+    http.ts        API 路由
+    index.ts       服务入口
+  data/            SQLite 数据文件（不入库）
+```
+
+## 启动与构建
+
+```bash
+npm install
+
+# 开发
+npm run dev
+
+# 编译到 dist/ 后运行
+npm run build
+npm start
+```
+
+环境变量（可选）：
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `PORT` | `28318` | 服务端口 |
+| `DATA_DIR` | `./data` | 数据库目录（程序目录下） |
+| `MAX_PAGES` | `1` | 单次采集每个分类默认翻页数；`0` 表示全量 |
+| `PAGE_SIZE` | `24` | 列表分页大小 |
+
+## API
+
+### 源管理
+- `GET /api/sources` 源列表
+- `POST /api/sources` 新增/更新源，body：`{ name, url }`
+- `DELETE /api/sources/:id` 删除源（级联删除其影片与选集）
+
+### 采集
+- `POST /api/collect` 手动触发采集，body：`{ sourceId, maxPages }`
+  - `maxPages > 0` 限制每个分类翻页数；`0` 全量
+  - 返回分类数、页数、新增/更新影片数、集数、错误列表
+
+### 浏览与搜索
+- `GET /api/videos?wd=&sourceId=&typeId=&page=&size=` 本地库列表 / 关键词搜索 / 分类筛选
+- `GET /api/videos/:id` 详情：影片信息 + 线路 + 选集
+- `GET /api/categories?sourceId=` 分类列表
+- `GET /api/health` 健康检查与库统计
+
+## 口径说明
+
+- 视频流不落库，只保存剧集地址；播放时在线拉流。
+- 采集源由使用者自行添加并自负其责，本端不内置任何影视源。
+- 增量更新以源内影片 ID 比对：新增入库，已有片更新封面/备注/选集。

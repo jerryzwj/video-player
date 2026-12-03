@@ -1,0 +1,212 @@
+import { db, type SourceRow, type CategoryRow, type VideoRow, type LineRow, type EpisodeRow } from './db.js'
+import { normalize, type Line } from './parse.js'
+
+// ---------- 源 ----------
+
+export function listSources(): SourceRow[] {
+  return db.prepare('SELECT * FROM sources ORDER BY id ASC').all() as unknown as SourceRow[]
+}
+
+export function getSource(id: number): SourceRow | undefined {
+  return db.prepare('SELECT * FROM sources WHERE id = ?').get(id) as unknown as SourceRow | undefined
+}
+
+export function getSourceByUrl(url: string): SourceRow | undefined {
+  return db.prepare('SELECT * FROM sources WHERE url = ?').get(url) as unknown as SourceRow | undefined
+}
+
+export function upsertSource(name: string, url: string): SourceRow {
+  const existing = getSourceByUrl(url)
+  if (existing) {
+    db.prepare('UPDATE sources SET name = ? WHERE id = ?').run(name, existing.id)
+    return getSource(existing.id)!
+  }
+  const r = db.prepare('INSERT INTO sources (name, url) VALUES (?, ?)').run(name, url)
+  return getSource(Number(r.lastInsertRowid))!
+}
+
+export function deleteSource(id: number): void {
+  db.prepare('DELETE FROM sources WHERE id = ?').run(id)
+}
+
+export function markSourceSync(id: number, status: string, message: string | null): void {
+  db.prepare('UPDATE sources SET last_sync_at = ?, status = ?, message = ? WHERE id = ?').run(
+    Date.now(),
+    status,
+    message,
+    id
+  )
+}
+
+// ---------- 分类 ----------
+
+export function upsertCategory(sourceId: number, typeId: string, name: string, pid: string): void {
+  db.prepare(
+    `INSERT INTO categories (source_id, type_id, name, pid) VALUES (?, ?, ?, ?)
+     ON CONFLICT(source_id, type_id) DO UPDATE SET name = excluded.name, pid = excluded.pid`
+  ).run(sourceId, typeId, name, pid)
+}
+
+export function listCategories(sourceId?: number): CategoryRow[] {
+  if (sourceId) {
+    return db.prepare('SELECT * FROM categories WHERE source_id = ? ORDER BY pid ASC, id ASC').all(sourceId) as unknown as CategoryRow[]
+  }
+  return db.prepare('SELECT * FROM categories ORDER BY source_id ASC, pid ASC, id ASC').all() as unknown as CategoryRow[]
+}
+
+// ---------- 影片 / 线路 / 选集 ----------
+
+export interface VideoInput {
+  sourceId: number
+  vodId: string
+  typeId: string
+  name: string
+  pic: string
+  remarks: string
+  lines: Line[]
+}
+
+function replaceLines(videoId: number, lines: Line[]): void {
+  const oldLines = db.prepare('SELECT id FROM lines WHERE video_id = ?').all(videoId) as unknown as LineRow[]
+  for (const l of oldLines) {
+    db.prepare('DELETE FROM episodes WHERE line_id = ?').run(l.id)
+  }
+  db.prepare('DELETE FROM lines WHERE video_id = ?').run(videoId)
+
+  lines.forEach((line, sort) => {
+    const lr = db.prepare('INSERT INTO lines (video_id, name, sort) VALUES (?, ?, ?)').run(
+      videoId,
+      line.name,
+      sort
+    )
+    const lineId = Number(lr.lastInsertRowid)
+    line.episodes.forEach((ep, epSort) => {
+      db.prepare('INSERT INTO episodes (line_id, name, url, sort) VALUES (?, ?, ?, ?)').run(
+        lineId,
+        ep.name,
+        ep.url,
+        epSort
+      )
+    })
+  })
+}
+
+function syncFts(videoId: number, name: string, actors: string, intro: string): void {
+  db.prepare('DELETE FROM videos_fts WHERE video_id = ?').run(videoId)
+  db.prepare('INSERT INTO videos_fts (video_id, name, actors, intro) VALUES (?, ?, ?, ?)').run(
+    videoId,
+    name,
+    actors,
+    intro
+  )
+}
+
+/** 返回 true 表示新增，false 表示更新 */
+export function upsertVideo(input: VideoInput): boolean {
+  const existing = db
+    .prepare('SELECT * FROM videos WHERE source_id = ? AND vod_id = ?')
+    .get(input.sourceId, input.vodId) as unknown as VideoRow | undefined
+
+  const now = Date.now()
+  const norm = normalize(input.name)
+
+  if (existing) {
+    db.prepare(
+      `UPDATE videos SET type_id = ?, name = ?, norm_name = ?, pic = ?, remarks = ?, updated_at = ?
+       WHERE id = ?`
+    ).run(input.typeId, input.name, norm, input.pic, input.remarks, now, existing.id)
+    replaceLines(existing.id, input.lines)
+    syncFts(existing.id, input.name, existing.actors, existing.intro)
+    return false
+  }
+
+  const r = db
+    .prepare(
+      `INSERT INTO videos (source_id, vod_id, type_id, name, norm_name, pic, remarks, first_seen_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .run(input.sourceId, input.vodId, input.typeId, input.name, norm, input.pic, input.remarks, now, now)
+  const videoId = Number(r.lastInsertRowid)
+  replaceLines(videoId, input.lines)
+  syncFts(videoId, input.name, '', '')
+  return true
+}
+
+export interface VideoQuery {
+  wd?: string
+  sourceId?: number
+  typeId?: string
+  page: number
+  size: number
+}
+
+export interface VideoList {
+  items: VideoRow[]
+  total: number
+  page: number
+  size: number
+}
+
+export function listVideos(q: VideoQuery): VideoList {
+  const where: string[] = []
+  const params: (string | number)[] = []
+
+  if (q.sourceId) {
+    where.push('v.source_id = ?')
+    params.push(q.sourceId)
+  }
+  if (q.typeId) {
+    where.push('v.type_id = ?')
+    params.push(q.typeId)
+  }
+  if (q.wd && q.wd.trim()) {
+    const kw = `%${q.wd.trim()}%`
+    where.push('(v.name LIKE ? OR v.norm_name LIKE ? OR v.actors LIKE ?)')
+    params.push(kw, kw, kw)
+  }
+
+  const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : ''
+  const total = (db.prepare(`SELECT COUNT(*) AS c FROM videos v ${whereSql}`).get(...params) as { c: number }).c
+
+  const offset = (q.page - 1) * q.size
+  const items = db
+    .prepare(
+      `SELECT v.* FROM videos v ${whereSql}
+       ORDER BY v.updated_at DESC, v.id DESC LIMIT ? OFFSET ?`
+    )
+    .all(...params, q.size, offset) as unknown as VideoRow[]
+
+  return { items, total, page: q.page, size: q.size }
+}
+
+export interface DetailLine {
+  name: string
+  episodes: EpisodeRow[]
+}
+
+export interface VideoDetail {
+  video: VideoRow
+  lines: DetailLine[]
+}
+
+export function getVideoDetail(id: number): VideoDetail | undefined {
+  const video = db.prepare('SELECT * FROM videos WHERE id = ?').get(id) as unknown as VideoRow | undefined
+  if (!video) return undefined
+
+  const lines = db.prepare('SELECT * FROM lines WHERE video_id = ? ORDER BY sort ASC').all(id) as unknown as LineRow[]
+  const detailLines: DetailLine[] = lines.map((line) => ({
+    name: line.name,
+    episodes: db
+      .prepare('SELECT * FROM episodes WHERE line_id = ? ORDER BY sort ASC')
+      .all(line.id) as unknown as EpisodeRow[]
+  }))
+
+  return { video, lines: detailLines }
+}
+
+export function stats(): { sources: number; videos: number; episodes: number } {
+  const sources = (db.prepare('SELECT COUNT(*) AS c FROM sources').get() as { c: number }).c
+  const videos = (db.prepare('SELECT COUNT(*) AS c FROM videos').get() as { c: number }).c
+  const episodes = (db.prepare('SELECT COUNT(*) AS c FROM episodes').get() as { c: number }).c
+  return { sources, videos, episodes }
+}

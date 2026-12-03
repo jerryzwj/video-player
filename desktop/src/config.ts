@@ -1,0 +1,19 @@
+import { fileURLToPath } from 'node:url'
+import { dirname, join } from 'node:path'
+import { mkdirSync } from 'node:fs'
+
+const __dirname = dirname(fileURLToPath(import.meta.url))
+
+/** 服务端口，避开 Web 端 28317 */
+export const PORT = Number(process.env.PORT || 28318)
+
+/** SQLite 单文件路径，目录自动创建 */
+const dataDir = process.env.DATA_DIR || join(__dirname, '..', 'data')
+mkdirSync(dataDir, { recursive: true })
+export const DB_PATH = process.env.DB_PATH || join(dataDir, 'library.sqlite')
+
+/** 单次采集默认最多翻页数；0 表示不限制（全量） */
+export const DEFAULT_MAX_PAGES = Number(process.env.MAX_PAGES || 1)
+
+/** 列表分页大小 */
+export const PAGE_SIZE = Number(process.env.PAGE_SIZE || 24)
