@@ -110,6 +110,7 @@ select {
   padding: 5px 12px;
   color: var(--text-sub);
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .chip.active {

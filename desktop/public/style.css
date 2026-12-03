@@ -109,6 +109,7 @@ textarea {
   padding: 5px 12px;
   color: var(--text-sub);
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .chip.active {
@@ -245,8 +246,20 @@ textarea {
 .cat-bar {
   display: flex;
   gap: 8px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow-x: auto;
   margin-bottom: 18px;
+  scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch;
+}
+
+.cat-bar::-webkit-scrollbar {
+  height: 6px;
+}
+
+.cat-bar::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 999px;
 }
 
 .source-bar {
