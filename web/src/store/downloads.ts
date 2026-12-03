@@ -276,7 +276,9 @@ export function progressOf(t: DownloadTask): number {
 
 /** 累计已下载字节并估算平均速度（B/s） */
 function recordProgress(task: DownloadTask, p: DownloadProgress): void {
-  task.done = p.done
+  // 失败 / 取消 / 暂停 / 完成后，忽略后台在飞请求的迟到回调，避免进度乱跳倒退
+  if (task.status !== 'running' && task.status !== 'pending') return
+  task.done = Math.max(task.done, p.done)
   task.total = p.total
   task.bytes = p.bytes || 0
   if (!task.startedAt) task.startedAt = Date.now()

@@ -60,6 +60,28 @@ async function fetchBuffer(url: string, signal?: AbortSignal): Promise<ArrayBuff
   return resp.arrayBuffer()
 }
 
+const SEG_RETRY = 2
+
+/** 分片下载：4xx（含 404）直接失败；5xx/429/网络错误退避重试 */
+async function fetchBufferRetry(url: string, signal?: AbortSignal): Promise<ArrayBuffer> {
+  let lastErr: unknown
+  for (let attempt = 0; attempt <= SEG_RETRY; attempt++) {
+    if (signal?.aborted) throw lastErr ?? new Error('已中止')
+    try {
+      const resp = await fetch(url, { signal })
+      if (resp.ok) return resp.arrayBuffer()
+      lastErr = new Error(`HTTP ${resp.status}`)
+      const retryable = resp.status >= 500 || resp.status === 429
+      if (!retryable || attempt === SEG_RETRY) break
+    } catch (e) {
+      lastErr = e instanceof Error ? e : new Error(String(e))
+      if (signal?.aborted || attempt === SEG_RETRY) break
+    }
+    await new Promise((r) => setTimeout(r, 300 * (attempt + 1)))
+  }
+  throw lastErr instanceof Error ? lastErr : new Error(String(lastErr))
+}
+
 interface Segment {
   url: string
   key?: CryptoKey
@@ -176,25 +198,35 @@ async function downloadSegments(
   let cursor = 0
   let bytesLoaded = buffers.reduce((s, b) => s + (b ? b.byteLength : 0), 0)
 
+  // 内部控制器：任一 worker 失败即中止其余在飞请求，避免后台僵尸回写进度
+  const inner = new AbortController()
+  if (signal?.aborted) inner.abort()
+  signal?.addEventListener('abort', () => inner.abort())
+
   async function worker() {
-    while (cursor < segments.length) {
+    while (!inner.signal.aborted && cursor < segments.length) {
       const idx = cursor++
       if (buffers[idx]) continue
       const seg = segments[idx]
-      const data = await fetchBuffer(seg.url, signal)
-      let out = data
-      if (seg.key) {
-        const iv = seg.iv ?? seqToIv(idx)
-        out = await requireSubtle().decrypt(
-          { name: 'AES-CBC', iv: iv as BufferSource },
-          seg.key,
-          data
-        )
+      try {
+        const data = await fetchBufferRetry(seg.url, inner.signal)
+        let out = data
+        if (seg.key) {
+          const iv = seg.iv ?? seqToIv(idx)
+          out = await requireSubtle().decrypt(
+            { name: 'AES-CBC', iv: iv as BufferSource },
+            seg.key,
+            data
+          )
+        }
+        buffers[idx] = out
+        bytesLoaded += out.byteLength
+        done++
+        onProgress({ done, total: segments.length, bytes: bytesLoaded })
+      } catch (e) {
+        inner.abort()
+        throw e instanceof Error ? e : new Error(String(e))
       }
-      buffers[idx] = out
-      bytesLoaded += out.byteLength
-      done++
-      onProgress({ done, total: segments.length, bytes: bytesLoaded })
     }
   }
 
