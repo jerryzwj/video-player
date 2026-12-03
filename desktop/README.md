@@ -16,8 +16,12 @@ desktop/
     parse.ts       采集协议解析纯函数（FFZY / 苹果 CMS）
     collector.ts   采集器：拉分类/列表，限页，增量入库，错误隔离
     repo.ts        数据读写：源/分类/影片/线路/选集，列表与搜索
-    http.ts        API 路由
-    index.ts       服务入口
+    http.ts        API 路由 + 媒体反代
+    index.ts       服务入口，托管 public/ 静态前端
+  public/
+    index.html     前端入口（原生 JS + hash 路由，无构建链）
+    style.css      主题样式
+    app.js         浏览 / 搜索 / 详情选集 / 书架 / 源管理采集
   data/            SQLite 数据文件（不入库）
 ```
 
@@ -33,6 +37,8 @@ npm run dev
 npm run build
 npm start
 ```
+
+启动后浏览器访问 `http://127.0.0.1:28318/`，前端页面与本地后端同源：首页分类浏览、关键词搜索、详情播放与选集、收藏与播放历史、源管理与手动采集。
 
 环境变量（可选）：
 
@@ -60,6 +66,7 @@ npm start
 - `GET /api/videos/:id` 详情：影片信息 + 线路 + 选集
 - `GET /api/categories?sourceId=` 分类列表
 - `GET /api/health` 健康检查与库统计
+- `GET /proxy?src=` 媒体反代：同源转发 m3u8/ts/mp4 直链，绕开采集站 CORS 与防盗链
 
 ## 口径说明
 

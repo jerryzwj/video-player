@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>简·影视库</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="container topbar-inner">
+        <a class="brand" href="#/">
+          <svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true">
+            <rect x="1" y="1" width="30" height="30" rx="8" fill="#34c77b" />
+            <path
+              d="M12 10.5 L22 16 L12 21.5 Z"
+              fill="none"
+              stroke="#ffffff"
+              stroke-width="2.4"
+              stroke-linejoin="round"
+            />
+          </svg>
+          <span class="brand-name">简·影视库</span>
+        </a>
+
+        <nav class="nav">
+          <a href="#/" data-nav="home" class="nav-link">首页</a>
+          <a href="#/shelf" data-nav="shelf" class="nav-link">书架</a>
+          <a href="#/sources" data-nav="sources" class="nav-link">源管理</a>
+        </nav>
+
+        <form class="search" id="searchForm" role="search">
+          <input
+            id="searchInput"
+            type="search"
+            placeholder="搜索本地库…"
+            autocomplete="off"
+          />
+        </form>
+      </div>
+    </header>
+
+    <main class="container main" id="view"></main>
+
+    <div class="toast" id="toast" hidden></div>
+
+    <script src="https://fastly.jsdelivr.net/npm/hls.js@1.7.4/dist/hls.min.js"></script>
+    <script src="/app.js"></script>
+  </body>
+</html>

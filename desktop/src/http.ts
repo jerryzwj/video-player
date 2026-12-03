@@ -13,6 +13,38 @@ function wrap(fn: Handler) {
 }
 
 export function registerRoutes(app: express.Express): void {
+  // 媒体反代：同源转发 m3u8/ts/mp4 等直链，绕开采集站 CORS 与防盗链
+  app.get(
+    '/proxy',
+    wrap(async (req, res) => {
+      const src = String(req.query.src || '')
+      if (!/^https?:\/\//i.test(src)) {
+        res.status(400).json({ error: 'invalid src' })
+        return
+      }
+      const origin = new URL(src).origin
+      const upstream = await fetch(src, {
+        redirect: 'follow',
+        headers: { Referer: origin, 'User-Agent': 'Mozilla/5.0' }
+      })
+      res.status(upstream.status)
+      const ct = upstream.headers.get('content-type')
+      if (ct) res.setHeader('content-type', ct)
+      const body = upstream.body
+      if (!body) {
+        res.end()
+        return
+      }
+      const reader = body.getReader()
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) break
+        res.write(Buffer.from(value))
+      }
+      res.end()
+    })
+  )
+
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, stats: repo.stats() })
   })

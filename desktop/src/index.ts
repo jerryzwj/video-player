@@ -1,11 +1,19 @@
 import express from 'express'
+import { fileURLToPath } from 'node:url'
+import { dirname, join } from 'node:path'
 import { registerRoutes } from './http.js'
 import { PORT } from './config.js'
+
+const __dirname = dirname(fileURLToPath(import.meta.url))
+const publicDir = join(__dirname, '..', 'public')
 
 const app = express()
 app.use(express.json())
 
 registerRoutes(app)
+
+// 托管本地前端静态页面
+app.use(express.static(publicDir))
 
 // 统一错误兜底
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
