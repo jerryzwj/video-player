@@ -50,7 +50,7 @@ export function registerRoutes(app: express.Express): void {
   })
 
   app.get('/api/sources', (_req, res) => {
-    res.json({ items: repo.listSources() })
+    res.json({ items: repo.listSourcesWithStats() })
   })
 
   app.post(

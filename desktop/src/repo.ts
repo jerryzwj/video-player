@@ -40,6 +40,69 @@ export function markSourceSync(id: number, status: string, message: string | nul
   )
 }
 
+export interface SourceStat {
+  videos: number
+  episodes: number
+  recordBytes: number
+}
+
+/** 按源聚合影片/选集数量与库内记录字节（媒体流不落库，字节为本地记录文本与地址的估算值） */
+function sourceStats(): Map<number, SourceStat> {
+  const map = new Map<number, SourceStat>()
+
+  const vRows = db
+    .prepare(
+      `SELECT source_id AS sid, COUNT(*) AS videos,
+         COALESCE(SUM(
+           LENGTH(CAST(COALESCE(name, '') AS BLOB)) +
+           LENGTH(CAST(COALESCE(pic, '') AS BLOB)) +
+           LENGTH(CAST(COALESCE(remarks, '') AS BLOB)) +
+           LENGTH(CAST(COALESCE(actors, '') AS BLOB)) +
+           LENGTH(CAST(COALESCE(intro, '') AS BLOB)) +
+           LENGTH(CAST(COALESCE(area, '') AS BLOB)) +
+           LENGTH(CAST(COALESCE(lang, '') AS BLOB)) +
+           LENGTH(CAST(COALESCE(score, '') AS BLOB))
+         ), 0) AS vbytes
+       FROM videos GROUP BY source_id`
+    )
+    .all() as { sid: number; videos: number; vbytes: number }[]
+
+  const eRows = db
+    .prepare(
+      `SELECT v.source_id AS sid, COUNT(e.id) AS eps,
+         COALESCE(SUM(
+           LENGTH(CAST(COALESCE(e.url, '') AS BLOB)) +
+           LENGTH(CAST(COALESCE(e.name, '') AS BLOB))
+         ), 0) AS ebytes
+       FROM episodes e
+       JOIN lines l ON e.line_id = l.id
+       JOIN videos v ON l.video_id = v.id
+       GROUP BY v.source_id`
+    )
+    .all() as { sid: number; eps: number; ebytes: number }[]
+
+  for (const r of vRows) {
+    map.set(r.sid, { videos: r.videos, episodes: 0, recordBytes: r.vbytes })
+  }
+  for (const r of eRows) {
+    const cur = map.get(r.sid) ?? { videos: 0, episodes: 0, recordBytes: 0 }
+    cur.episodes = r.eps
+    cur.recordBytes += r.ebytes
+    map.set(r.sid, cur)
+  }
+  return map
+}
+
+export function listSourcesWithStats(): (SourceRow & SourceStat)[] {
+  const stats = sourceStats()
+  return listSources().map((s) => ({
+    ...s,
+    videos: stats.get(s.id)?.videos ?? 0,
+    episodes: stats.get(s.id)?.episodes ?? 0,
+    recordBytes: stats.get(s.id)?.recordBytes ?? 0
+  }))
+}
+
 // ---------- 分类 ----------
 
 export function upsertCategory(sourceId: number, typeId: string, name: string, pid: string): void {

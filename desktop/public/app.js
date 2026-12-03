@@ -578,24 +578,27 @@ function sourceCard(s) {
   const statusText = s.status === 'ok' ? '采集成功' : s.status === 'error' ? '采集失败' : '待采集'
   return `<div class="source-card card" data-id="${s.id}">
     <div class="source-top">
-      <span class="source-name">${esc(s.name)}</span>
-      <span class="chip">${esc(statusText)}</span>
+      <div class="source-title-wrap">
+        <span class="source-name">${esc(s.name)}</span>
+        <span class="chip">${esc(statusText)}</span>
+      </div>
+      <div class="source-actions">
+        <select id="days-${s.id}" class="btn" title="采集时间范围">
+          <option value="1">近 1 天</option>
+          <option value="3">近 3 天</option>
+          <option value="7" selected>近 7 天</option>
+          <option value="30">近 30 天</option>
+          <option value="0">全部</option>
+        </select>
+        <button class="btn btn-primary" data-collect="${s.id}">开始采集</button>
+        <button class="btn btn-danger" data-del="${s.id}">删除源</button>
+      </div>
     </div>
     <div class="source-url">${esc(s.url)}</div>
     <div class="source-meta">
       <span>最近同步：${timeAgo(s.last_sync_at)}</span>
+      <span>${s.videos} 部 · ${s.episodes} 集 · 记录 ${fmtSize(s.recordBytes)}</span>
       ${s.message ? `<span class="warn">${esc(s.message)}</span>` : ''}
-    </div>
-    <div class="source-actions">
-      <select id="days-${s.id}" class="btn" title="采集时间范围">
-        <option value="1">近 1 天</option>
-        <option value="3">近 3 天</option>
-        <option value="7" selected>近 7 天</option>
-        <option value="30">近 30 天</option>
-        <option value="0">全部</option>
-      </select>
-      <button class="btn btn-primary" data-collect="${s.id}">开始采集</button>
-      <button class="btn btn-danger" data-del="${s.id}">删除源</button>
     </div>
     <div class="collect-result" id="result-${s.id}" hidden></div>
   </div>`
