@@ -14,7 +14,8 @@
     "prep": "node electron/prepare-runtime.mjs",
     "electron": "npm run build && npm run prep && electron .",
     "dir": "npm run build && npm run prep && electron-builder --win dir",
-    "dist": "npm run build && npm run prep && electron-builder --win nsis"
+    "icon": "node electron/apply-icon.cjs",
+    "dist": "npm run build && npm run prep && electron-builder --win dir && node electron/apply-icon.cjs && electron-builder --win nsis --prepackaged dist-installer/win-unpacked"
   },
   "dependencies": {
     "express": "^4.21.2"
@@ -33,8 +34,11 @@
     "asar": true,
     "files": [
       "electron/main.cjs",
+      "electron/apply-icon.cjs",
       "package.json",
-      "build/icon.png"
+      "build/icon.png",
+      "build/icon.ico",
+      "build/tools/rcedit-x64.exe"
     ],
     "extraResources": [
       {
@@ -51,7 +55,7 @@
       "buildResources": "build"
     },
     "win": {
-      "icon": "build/icon.png",
+      "icon": "build/icon.ico",
       "target": [
         {
           "target": "nsis",
