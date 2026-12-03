@@ -80,12 +80,15 @@ function statusText(s: DownloadStatus): string {
                 </div>
               </div>
               <div class="dl-item-right">
-                <template v-if="t.status === 'running' || t.status === 'paused'">
-                  <div class="dl-bar">
-                    <div class="dl-bar-fill" :style="{ width: progressOf(t) + '%' }"></div>
+                <div v-if="t.status === 'running' || t.status === 'paused'" class="dl-progress">
+                  <div class="dl-bar-row">
+                    <div class="dl-bar">
+                      <div class="dl-bar-fill" :style="{ width: progressOf(t) + '%' }"></div>
+                    </div>
+                    <span class="dl-pct">{{ progressOf(t) }}%</span>
                   </div>
-                  <span class="dl-pct">{{ progressOf(t) }}%</span>
-                </template>
+                  <div v-if="t.total > 0" class="dl-seg">{{ t.done }}/{{ t.total }} 片</div>
+                </div>
                 <span v-else-if="t.status === 'pending'" class="dl-tag">排队中</span>
                 <span v-else-if="t.status === 'done'" class="dl-tag done">已完成</span>
                 <span v-else-if="t.status === 'canceled'" class="dl-tag canceled">已取消</span>
@@ -292,6 +295,26 @@ function statusText(s: DownloadStatus): string {
 .dl-pct {
   font-size: 12px;
   color: var(--text-sub);
+  min-width: 38px;
+  text-align: right;
+}
+
+.dl-progress {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.dl-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dl-seg {
+  font-size: 11px;
+  color: var(--text-faint);
   min-width: 38px;
   text-align: right;
 }
