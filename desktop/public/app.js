@@ -515,7 +515,7 @@ async function renderDetail(id) {
         </div>
 
         <div class="info card">
-          ${v.pic ? `<img class="info-pic" src="${coverUrl(v.pic)}" alt="" onerror="this.style.display='none'">` : ''}
+          ${v.pic ? `<img class="info-pic" src="${coverUrl(v.pic)}" alt="" loading="lazy" onerror="this.style.display='none'">` : ''}
           <div class="info-body">
             <h1 class="title">${esc(v.name)}</h1>
             ${meta ? `<p class="meta">${esc(meta)}</p>` : ''}
@@ -1037,7 +1037,7 @@ function renderShelf() {
 
   const shelfItem = (item) => `
     <a class="shelf-item card" href="/detail/${item.id}">
-      ${item.pic ? `<img src="${coverUrl(item.pic)}" alt="" onerror="this.style.display='none'">` : ''}
+      ${item.pic ? `<img src="${coverUrl(item.pic)}" alt="" loading="lazy" onerror="this.style.display='none'">` : ''}
       <div class="shelf-item-body">
         <div class="shelf-item-name">${esc(item.name)}</div>
         <div class="shelf-item-sub">${[item.epName, item.lineName, item.remarks].filter(Boolean).map(esc).join(' · ')}</div>

@@ -91,7 +91,51 @@ export function registerRoutes(app: express.Express): void {
 
   // 封面海报本地缓存：按图址哈希落盘，命中直接回缓存文件，未命中回源后写盘
   const MAX_COVER_BYTES = 2 * 1024 * 1024
+  // 未命中上游的封面最多并发回源。压到 2：一屏只让两张同时占上游，
+  // 其余封面在后端排队等待，主端口连接留给列表/详情/播放等 API，避免封面饿死数据接口。
+  const COVER_MAX_INFLIGHT = 2
   const coverKey = (src: string) => createHash('sha256').update(src).digest('hex')
+
+  // 同图并发去重：同一 src 同时只回源一次，多个请求共享同一结果
+  const coverInflight = new Map<string, Promise<{ ct: string; buf: Buffer; ok: boolean }>>()
+  let coverRunning = 0
+  const coverWaiters: Array<() => void> = []
+
+  function acquireCoverSlot(): Promise<void> {
+    if (coverRunning < COVER_MAX_INFLIGHT) {
+      coverRunning++
+      return Promise.resolve()
+    }
+    return new Promise((resolve) => coverWaiters.push(resolve))
+  }
+
+  function releaseCoverSlot() {
+    const next = coverWaiters.shift()
+    if (next) next()
+    else coverRunning--
+  }
+
+  // 回源：超时/网络错误一律在内部收口为 ok=false，不向外抛 AbortError，避免未处理拒绝拖垮进程
+  async function fetchCoverUpstream(src: string): Promise<{ ct: string; buf: Buffer; ok: boolean }> {
+    const origin = new URL(src).origin
+    const ctrl = new AbortController()
+    const timer = setTimeout(() => ctrl.abort(), 6_000)
+    try {
+      const upstream = await fetch(src, {
+        redirect: 'follow',
+        headers: { Referer: origin, 'User-Agent': 'Mozilla/5.0' },
+        signal: ctrl.signal
+      })
+      if (!upstream.ok || !upstream.body) return { ct: 'image/jpeg', buf: Buffer.alloc(0), ok: false }
+      const ct = upstream.headers.get('content-type') || 'image/jpeg'
+      const buf = Buffer.from(await upstream.arrayBuffer())
+      return { ct, buf, ok: buf.length > 0 }
+    } catch {
+      return { ct: 'image/jpeg', buf: Buffer.alloc(0), ok: false }
+    } finally {
+      clearTimeout(timer)
+    }
+  }
 
   app.get(
     '/cover',
@@ -105,6 +149,7 @@ export function registerRoutes(app: express.Express): void {
       const file = join(COVER_DIR, key)
       const meta = `${file}.ct`
 
+      // 命中本地缓存：直回缓存文件，不占用回源并发闸
       if (existsSync(file)) {
         const ct = existsSync(meta) ? readFileSync(meta, 'utf8') : 'image/jpeg'
         res.setHeader('content-type', ct)
@@ -113,51 +158,33 @@ export function registerRoutes(app: express.Express): void {
         return
       }
 
-      const origin = new URL(src).origin
-      const ctrl = new AbortController()
-      const timer = setTimeout(() => ctrl.abort(), 6_000)
-      let upstream: Awaited<ReturnType<typeof fetch>>
-      try {
-        upstream = await fetch(src, {
-          redirect: 'follow',
-          headers: { Referer: origin, 'User-Agent': 'Mozilla/5.0' },
-          signal: ctrl.signal
-        })
-      } catch {
-        clearTimeout(timer)
+      let task = coverInflight.get(src)
+      if (!task) {
+        task = (async () => {
+          await acquireCoverSlot()
+          try {
+            return await fetchCoverUpstream(src)
+          } finally {
+            releaseCoverSlot()
+          }
+        })()
+        coverInflight.set(src, task)
+        task.catch(() => {})
+        task.finally(() => coverInflight.delete(src))
+      }
+
+      const { ct, buf, ok } = await task
+      if (ok && buf.length && buf.length <= MAX_COVER_BYTES && !existsSync(file)) {
+        writeFileSync(file, buf)
+        writeFileSync(meta, ct)
+      }
+      if (!ok) {
         res.status(502).json({ error: '封面拉取失败' })
         return
       }
-      clearTimeout(timer)
-
-      if (!upstream.ok || !upstream.body) {
-        res.status(upstream.status).end()
-        return
-      }
-      const ct = upstream.headers.get('content-type') || 'image/jpeg'
-
-      // 流式边下边传：前端渐进显示，不必等整张大图读完；同时收集分片用于落盘缓存
       res.setHeader('content-type', ct)
       res.setHeader('Cache-Control', 'private, max-age=86400')
-      const reader = upstream.body.getReader()
-      const chunks: Buffer[] = []
-      let size = 0
-      let exceeded = false
-      for (;;) {
-        const { done, value } = await reader.read()
-        if (done) break
-        const chunk = Buffer.from(value)
-        size += chunk.length
-        if (size <= MAX_COVER_BYTES) chunks.push(chunk)
-        else exceeded = true
-        res.write(chunk)
-      }
-      res.end()
-
-      if (!exceeded && size) {
-        writeFileSync(file, Buffer.concat(chunks))
-        writeFileSync(meta, ct)
-      }
+      res.send(buf)
     })
   )
 
