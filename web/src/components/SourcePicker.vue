@@ -23,6 +23,6 @@ function onChange(e: Event) {
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   padding: 8px 12px;
-  min-width: 180px;
+  width: 100%;
 }
 </style>

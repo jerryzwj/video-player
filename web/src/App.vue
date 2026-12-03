@@ -211,11 +211,12 @@ async function doImportRemote() {
   }
   .dl-entry {
     order: 2;
+    margin-left: auto;
     flex-shrink: 0;
   }
   .nav-search {
     order: 3;
-    margin-left: auto;
+    margin-left: 8px;
     flex-shrink: 0;
   }
   .nav {

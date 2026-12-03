@@ -226,12 +226,22 @@ onMounted(() => {
   margin-bottom: 16px;
 }
 
+.home-head :deep(.source-picker) {
+  flex: 1;
+  min-width: 0;
+}
+
 .cats {
   display: flex;
   gap: 8px;
   overflow-x: auto;
   padding-bottom: 12px;
   margin-bottom: 16px;
+  scrollbar-width: none;
+}
+
+.cats::-webkit-scrollbar {
+  display: none;
 }
 
 .grid {
@@ -241,6 +251,10 @@ onMounted(() => {
 }
 
 @media (max-width: 640px) {
+  .home-head {
+    flex-wrap: nowrap;
+    gap: 10px;
+  }
   .grid {
     grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
     gap: 12px;

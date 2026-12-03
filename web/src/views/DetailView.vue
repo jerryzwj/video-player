@@ -277,7 +277,7 @@ onUnmounted(destroyPlayer)
           {{ fav ? '♥ 已收藏' : '♡ 收藏' }}
         </button>
         <button class="btn" @click="onDownloadAll">
-          ⬇ 批量下载（全 {{ episodeList.length }} 集）
+          ⬇ 全 {{ episodeList.length }} 集
         </button>
         <button class="btn btn-primary" :disabled="downloadBusy()" @click="onDownload">
           {{ downloadBtnText() }}
@@ -402,7 +402,7 @@ onUnmounted(destroyPlayer)
   background: var(--bg-3);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  min-height: 56px;
+  min-height: 44px;
   padding: 6px 4px;
   font-size: 12px;
   display: flex;
@@ -510,7 +510,8 @@ onUnmounted(destroyPlayer)
     width: 120px;
   }
   .ep-grid {
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
   }
   .action-bar {
     flex-direction: column;
@@ -518,9 +519,17 @@ onUnmounted(destroyPlayer)
   }
   .actions {
     justify-content: stretch;
+    gap: 8px;
   }
   .actions .btn {
     flex: 1;
+    white-space: nowrap;
+    font-size: 12px;
+    padding: 8px 6px;
+    line-height: 1.2;
+  }
+  .actions .btn:first-child {
+    flex: 0 0 auto;
   }
 }
 </style>
