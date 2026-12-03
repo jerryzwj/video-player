@@ -232,6 +232,24 @@ function clearSourcePoll() {
   }
 }
 
+// 源管理页是否正在交互（展开了内联编辑框，或有输入控件处于聚焦）：
+// 轮询刷新若此时整页重建 innerHTML，会销毁正在输入的输入框、丢失光标与已输入内容。
+function sourceViewInteracting() {
+  if (!$view) return false
+  if ($view.querySelector('.source-edit:not([hidden])')) return true
+  const ae = document.activeElement
+  return !!(ae && $view.contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName))
+}
+
+function scheduleSourcePoll() {
+  clearSourcePoll()
+  sourcePollTimer = setTimeout(() => {
+    const { segs } = parseRoute()
+    if (segs[0] === 'admin' || segs[0] === 'sources') renderSources()
+    else sourcePollTimer = null
+  }, 3000)
+}
+
 function destroyPlayer() {
   if (state.hls) {
     state.hls.destroy()
@@ -961,11 +979,15 @@ function openAddSourceModal() {
 }
 
 async function renderSources() {
-  $view.innerHTML = loadingRow()
+  // 正在内联编辑 / 输入时，跳过本轮整页重建，避免销毁输入框、丢失已输入内容
+  if (sourceViewInteracting()) { scheduleSourcePoll(); return }
   try {
     const [data, health] = await Promise.all([api('/api/sources'), api('/api/health')])
     const sources = data.items
     const stat = health.stats
+
+    // 取数期间用户可能开始编辑，渲染前再守一次
+    if (sourceViewInteracting()) { scheduleSourcePoll(); return }
 
     $view.innerHTML = `
       <div class="sources-wrap">
@@ -995,15 +1017,8 @@ async function renderSources() {
     bindSourceListEvents()
 
     // 仍有采集中的源：3 秒后回到本页则轮询刷新；切走则不打扰
-    const hasRunning = sources.some((s) => s.status === 'running')
-    clearSourcePoll()
-    if (hasRunning) {
-      sourcePollTimer = setTimeout(() => {
-        const { segs } = parseRoute()
-        if (segs[0] === 'admin' || segs[0] === 'sources') renderSources()
-        else sourcePollTimer = null
-      }, 3000)
-    }
+    if (sources.some((s) => s.status === 'running')) scheduleSourcePoll()
+    else clearSourcePoll()
   } catch (e) {
     $view.innerHTML = emptyRow(e.message)
   }

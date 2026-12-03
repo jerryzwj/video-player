@@ -17,26 +17,34 @@ const GITHUB_URL = 'https://github.com/jerryzwj/video-player'
 if (process.env.ELECTRON_RUN_AS_NODE) delete process.env.ELECTRON_RUN_AS_NODE
 app.setAppUserModelId(APP_ID)
 
-// ---------- 数据目录：便携模式随程序目录，安装版落 userData ----------
-function resolvePortableDataDir() {
-  if (!app.isPackaged) return null
-  try {
-    const exeDir = path.dirname(app.getPath('exe'))
-    const norm = exeDir.replace(/\\/g, '/').toLowerCase()
-    const tmp = os.tmpdir().replace(/\\/g, '/').toLowerCase()
-    if (norm === tmp || norm.startsWith(tmp + '/')) return null // 单文件临时解压目录，不可存数据
-    if (/program files/.test(norm)) return null // Program Files 通常只读
-    const dataDir = path.join(exeDir, 'data')
-    fs.mkdirSync(dataDir, { recursive: true })
-    fs.accessSync(dataDir, fs.constants.W_OK)
-    return dataDir
-  } catch (_) {
-    return null
+// ---------- 数据目录：统一落在 Electron userData（%APPDATA%/<app>），与安装目录解耦 ----------
+// 覆盖安装 / 卸载都不会清除已有数据库；绿色便携包可用环境变量 JIAN_VIDEO_DATA_DIR 指定到程序目录。
+function resolveDataDir() {
+  const envDir = process.env.JIAN_VIDEO_DATA_DIR
+  if (envDir) {
+    fs.mkdirSync(envDir, { recursive: true })
+    return envDir
   }
+  return path.join(app.getPath('userData'), 'data')
 }
 
-const PORTABLE_DATA_DIR = resolvePortableDataDir()
-if (PORTABLE_DATA_DIR) app.setPath('userData', PORTABLE_DATA_DIR)
+// 旧版本曾把安装版数据误判为便携、写到 exe 同目录 data/，覆盖安装会被清；
+// 一次性把旧便携库迁到 userData，避免老用户升级后丢库。
+function migrateLegacyPortableData(dataDir) {
+  if (!app.isPackaged) return
+  try {
+    const legacy = path.join(path.dirname(app.getPath('exe')), 'data')
+    const legacyDb = path.join(legacy, 'library.sqlite')
+    const targetDb = path.join(dataDir, 'library.sqlite')
+    if (fs.existsSync(legacyDb) && !fs.existsSync(targetDb)) {
+      fs.mkdirSync(dataDir, { recursive: true })
+      for (const f of ['library.sqlite', 'library.sqlite-wal', 'library.sqlite-shm']) {
+        const src = path.join(legacy, f)
+        if (fs.existsSync(src)) fs.copyFileSync(src, path.join(dataDir, f))
+      }
+    }
+  } catch (_) { /* 迁移失败不阻断启动 */ }
+}
 
 let serverProcess = null
 let mainWindow = null
@@ -51,7 +59,8 @@ function initPaths() {
   paths.runtime = app.isPackaged
     ? path.join(process.resourcesPath, 'runtime')
     : path.join(__dirname, '..', 'runtime')
-  paths.data = PORTABLE_DATA_DIR ? PORTABLE_DATA_DIR : path.join(app.getPath('userData'), 'data')
+  paths.data = resolveDataDir()
+  migrateLegacyPortableData(paths.data)
   paths.logs = path.join(app.getPath('userData'), 'logs')
   for (const p of [paths.data, paths.logs]) fs.mkdirSync(p, { recursive: true })
 }
@@ -183,6 +192,7 @@ function createWindow(port) {
       nodeIntegration: false,
       sandbox: true,
       spellcheck: false,
+      backgroundThrottling: false,
       preload: path.join(__dirname, 'preload.cjs')
     }
   })
