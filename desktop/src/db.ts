@@ -103,6 +103,7 @@ export interface CategoryRow {
   type_id: string
   name: string
   pid: string
+  count: number
 }
 
 export interface VideoRow {

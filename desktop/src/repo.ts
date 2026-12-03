@@ -113,10 +113,19 @@ export function upsertCategory(sourceId: number, typeId: string, name: string, p
 }
 
 export function listCategories(sourceId?: number): CategoryRow[] {
+  const base = `
+    SELECT c.*, COUNT(v.id) AS count
+    FROM categories c
+    LEFT JOIN videos v ON v.source_id = c.source_id AND v.type_id = c.type_id
+  `
   if (sourceId) {
-    return db.prepare('SELECT * FROM categories WHERE source_id = ? ORDER BY pid ASC, id ASC').all(sourceId) as unknown as CategoryRow[]
+    return db
+      .prepare(base + ' WHERE c.source_id = ? GROUP BY c.id ORDER BY c.pid ASC, c.id ASC')
+      .all(sourceId) as unknown as CategoryRow[]
   }
-  return db.prepare('SELECT * FROM categories ORDER BY source_id ASC, pid ASC, id ASC').all() as unknown as CategoryRow[]
+  return db
+    .prepare(base + ' GROUP BY c.id ORDER BY c.source_id ASC, c.pid ASC, c.id ASC')
+    .all() as unknown as CategoryRow[]
 }
 
 // ---------- 影片 / 线路 / 选集 ----------

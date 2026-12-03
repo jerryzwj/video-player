@@ -256,10 +256,12 @@ async function renderHome() {
     const catChips = state.sourceId
       ? [
           `<button class="chip ${state.typeId === '' ? 'active' : ''}" data-type="">全部</button>`,
-          ...cats.items.map(
-            (c) =>
-              `<button class="chip ${state.typeId === String(c.type_id) ? 'active' : ''}" data-type="${esc(c.type_id)}">${esc(c.name)}</button>`
-          )
+          ...cats.items
+            .filter((c) => c.count > 0 && String(c.name || '').trim())
+            .map(
+              (c) =>
+                `<button class="chip ${state.typeId === String(c.type_id) ? 'active' : ''}" data-type="${esc(c.type_id)}">${esc(c.name)}</button>`
+            )
         ].join('')
       : ''
 
