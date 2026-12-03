@@ -92,6 +92,17 @@ ensureColumn('videos', 'vod_time', "vod_time TEXT NOT NULL DEFAULT ''")
 ensureColumn('videos', 'vod_time_add', 'vod_time_add INTEGER NOT NULL DEFAULT 0')
 ensureColumn('videos', 'last_seen_at', 'last_seen_at INTEGER NOT NULL DEFAULT 0')
 
+/** 业务查询索引：老库启动时幂等补齐，覆盖列表筛选/排序、详情页线路与选集检索 */
+db.exec(`
+  CREATE INDEX IF NOT EXISTS idx_videos_source_type ON videos(source_id, type_id);
+  CREATE INDEX IF NOT EXISTS idx_videos_norm ON videos(norm_name);
+  CREATE INDEX IF NOT EXISTS idx_videos_updated ON videos(updated_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_videos_year ON videos(year DESC);
+  CREATE INDEX IF NOT EXISTS idx_videos_area ON videos(area);
+  CREATE INDEX IF NOT EXISTS idx_lines_video ON lines(video_id);
+  CREATE INDEX IF NOT EXISTS idx_episodes_line ON episodes(line_id);
+`)
+
 export interface SourceRow {
   id: number
   name: string

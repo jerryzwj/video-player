@@ -405,11 +405,24 @@ export function getVideoDetail(id: number): VideoDetail | undefined {
   if (!video) return undefined
 
   const lines = db.prepare('SELECT * FROM lines WHERE video_id = ? ORDER BY sort ASC').all(id) as unknown as LineRow[]
+
+  // 批量取全部选集，按线路分组，避免每条线路一次全表查询（N+1）
+  const episodesByLine = new Map<number, EpisodeRow[]>()
+  if (lines.length) {
+    const placeholders = lines.map(() => '?').join(',')
+    const allEps = db
+      .prepare(`SELECT * FROM episodes WHERE line_id IN (${placeholders}) ORDER BY sort ASC`)
+      .all(...lines.map((l) => l.id)) as unknown as EpisodeRow[]
+    for (const ep of allEps) {
+      const arr = episodesByLine.get(ep.line_id) ?? []
+      arr.push(ep)
+      episodesByLine.set(ep.line_id, arr)
+    }
+  }
+
   const detailLines: DetailLine[] = lines.map((line) => ({
     name: line.name,
-    episodes: db
-      .prepare('SELECT * FROM episodes WHERE line_id = ? ORDER BY sort ASC')
-      .all(line.id) as unknown as EpisodeRow[]
+    episodes: episodesByLine.get(line.id) ?? []
   }))
 
   return { video, lines: detailLines }
