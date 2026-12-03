@@ -128,7 +128,7 @@ function actionButtons(t) {
     case 'canceled':
       return btn('resume', '重试') + btn('cancel', '删除', 'danger')
     case 'done':
-      return btn('cancel', '删除', 'danger')
+      return btn('open-dir', '打开目录') + btn('cancel', '删除', 'danger')
     default:
       return ''
   }
@@ -182,6 +182,7 @@ function listHtml() {
           <div class="dl-item-right">${rightBlock(t)}<div class="dl-actions">${actionButtons(t)}</div></div>
         </div>
         ${t.error ? `<div class="dl-item-error">${escapeHtml(t.error)}</div>` : ''}
+        ${t.localPath ? `<div class="dl-item-path" title="${escapeHtml(t.localPath)}">${escapeHtml(t.localPath)}</div>` : ''}
       </div>`
     })
     .join('')
@@ -251,6 +252,7 @@ function renderPanel() {
       if (action === 'pause') pauseTask(id)
       else if (action === 'resume') resumeTask(id)
       else if (action === 'cancel') removeTask(id)
+      else if (action === 'open-dir') window.desktop?.openDownloadDir()
     }
   })
   refreshBadge()
