@@ -331,10 +331,6 @@ function epLabel(name) {
   return m ? m[1].padStart(2, '0') : name
 }
 
-function proxyUrl(src) {
-  return '/proxy?src=' + encodeURIComponent(src)
-}
-
 async function renderDetail(id) {
   $view.innerHTML = loadingRow()
   try {
@@ -462,49 +458,31 @@ function playEpisode(lineIdx, epIdx) {
   const raw = ep.url || ''
   const isM3u8 = /\.m3u8(\?|#|$)/i.test(raw)
 
-  // 直连优先：浏览器直接拉上游，视频流不经过本机代理 / 内网穿透；直连失败再回退同源代理兜底
-  let viaProxy = false
-  const attach = (url) => {
-    destroyPlayer()
-    if (isM3u8) {
-      if (window.Hls && Hls.isSupported()) {
-        state.hls = new Hls()
-        state.hls.loadSource(url)
-        state.hls.attachMedia(video)
-        state.hls.on(Hls.Events.MANIFEST_PARSED, () => video.play().catch(() => {}))
-        state.hls.on(Hls.Events.ERROR, (_evt, data) => {
-          if (!data.fatal) return
-          if (!viaProxy) {
-            viaProxy = true
-            toast('直连失败，已切换代理线路')
-            attach(proxyUrl(raw))
-          } else {
-            toast('播放加载失败：' + (data.details || data.type))
-          }
-        })
-      } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-        video.src = url
-        video.play().catch(() => {})
-      }
-    } else {
-      video.src = url
+  // 视频流一律浏览器直连上游，不经本机代理 / 内网穿透；失败仅提示，不回退代理
+  if (isM3u8) {
+    if (window.Hls && Hls.isSupported()) {
+      state.hls = new Hls()
+      state.hls.loadSource(raw)
+      state.hls.attachMedia(video)
+      state.hls.on(Hls.Events.MANIFEST_PARSED, () => video.play().catch(() => {}))
+      state.hls.on(Hls.Events.ERROR, (_evt, data) => {
+        if (data.fatal) toast('播放加载失败：' + (data.details || data.type))
+      })
+    } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+      video.src = raw
       video.play().catch(() => {})
     }
-    video.onerror = () => {
-      if (!viaProxy) {
-        viaProxy = true
-        toast('直连失败，已切换代理线路')
-        attach(proxyUrl(raw))
-      }
-    }
-    video.onended = () => {
-      const cur = state.detail.lines[state.activeLine]
-      if (cur && state.activeEp < cur.episodes.length - 1) {
-        playEpisode(state.activeLine, state.activeEp + 1)
-      }
+  } else {
+    video.src = raw
+    video.play().catch(() => {})
+  }
+  video.onerror = () => toast('播放加载失败')
+  video.onended = () => {
+    const cur = state.detail.lines[state.activeLine]
+    if (cur && state.activeEp < cur.episodes.length - 1) {
+      playEpisode(state.activeLine, state.activeEp + 1)
     }
   }
-  attach(raw)
 
   const v = state.detail.video
   pushHistory({
