@@ -267,6 +267,26 @@ textarea {
   margin-bottom: 14px;
 }
 
+.filter-bar {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+
+.filter-bar select {
+  background: var(--bg-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 7px 10px;
+  color: var(--text);
+  outline: none;
+}
+
+.filter-bar select:focus {
+  border-color: var(--accent);
+}
+
 /* ===== 海报网格 ===== */
 .grid {
   display: grid;
@@ -573,6 +593,55 @@ textarea {
   border-color: var(--accent);
 }
 
+.import-panel {
+  padding: 16px;
+}
+
+.import-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.import-body input,
+.import-body textarea {
+  background: var(--bg-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 9px 12px;
+  color: var(--text);
+  outline: none;
+}
+
+.import-body textarea {
+  resize: vertical;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.source-edit {
+  display: grid;
+  grid-template-columns: 180px 1fr auto;
+  gap: 10px;
+  align-items: center;
+}
+
+.source-edit input {
+  background: var(--bg-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 9px 12px;
+  color: var(--text);
+  outline: none;
+}
+
+@media (max-width: 680px) {
+  .source-edit {
+    grid-template-columns: 1fr;
+  }
+}
+
 .source-list {
   display: flex;
   flex-direction: column;
@@ -656,6 +725,109 @@ textarea {
 .stat-item .label {
   color: var(--text-sub);
   font-size: 12px;
+}
+
+/* ===== 设置 / 存储管理 ===== */
+.settings {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.setting-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.setting-head h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.usage {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.usage li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-2);
+}
+
+.usage-main {
+  min-width: 0;
+}
+
+.usage-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.tag {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--accent);
+  background: var(--accent-bg);
+  border-radius: 6px;
+  padding: 1px 7px;
+}
+
+.usage-right {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.usage-size {
+  font-size: 13px;
+  color: var(--text-sub);
+  white-space: nowrap;
+}
+
+.btn.sm {
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.persist-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.setting-desc {
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+  line-height: 1.6;
+  margin: 0;
+}
+
+@media (max-width: 640px) {
+  .usage li {
+    flex-wrap: wrap;
+  }
+  .usage-right {
+    width: 100%;
+    justify-content: flex-end;
+  }
 }
 
 /* ===== 观影记录 ===== */

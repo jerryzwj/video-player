@@ -59,6 +59,56 @@ export function deleteSource(id: number): void {
   db.prepare('DELETE FROM sources WHERE id = ?').run(id)
 }
 
+/** 修改源名称 / 地址；地址被其他源占用时返回冲突提示，不写库 */
+export function updateSource(
+  id: number,
+  name: string,
+  url: string
+): { item: SourceRow | undefined; error?: string } {
+  const existing = getSource(id)
+  if (!existing) return { item: undefined, error: '源不存在' }
+  const byUrl = getSourceByUrl(url)
+  if (byUrl && byUrl.id !== id) return { item: undefined, error: '该地址已被其他源占用' }
+  db.prepare('UPDATE sources SET name = ?, url = ? WHERE id = ?').run(name, url, id)
+  return { item: getSource(id)! }
+}
+
+export interface SourceImportResult {
+  added: number
+  updated: number
+  skipped: number
+}
+
+/** 批量导入源：按 URL 去重，已存在则更新名称；整批单事务，失败回滚 */
+export function importSources(items: { name: string; url: string }[]): SourceImportResult {
+  let added = 0
+  let updated = 0
+  let skipped = 0
+  withTx(() => {
+    for (const it of items) {
+      const url = (it.url || '').trim()
+      if (!url) {
+        skipped++
+        continue
+      }
+      const name = (it.name || url).trim()
+      const existing = getSourceByUrl(url)
+      if (existing) {
+        if (existing.name !== name) {
+          db.prepare('UPDATE sources SET name = ? WHERE id = ?').run(name, existing.id)
+          updated++
+        } else {
+          skipped++
+        }
+      } else {
+        db.prepare('INSERT INTO sources (name, url) VALUES (?, ?)').run(name, url)
+        added++
+      }
+    }
+  })
+  return { added, updated, skipped }
+}
+
 export function markSourceSync(id: number, status: string, message: string | null): void {
   db.prepare('UPDATE sources SET last_sync_at = ?, status = ?, message = ? WHERE id = ?').run(
     Date.now(),
@@ -260,6 +310,10 @@ export interface VideoQuery {
   wd?: string
   sourceId?: number
   typeId?: string
+  area?: string
+  year?: string
+  scoreMin?: number
+  sort?: string
   page: number
   size: number
 }
@@ -283,6 +337,18 @@ export function listVideos(q: VideoQuery): VideoList {
     where.push('v.type_id = ?')
     params.push(q.typeId)
   }
+  if (q.area) {
+    where.push('TRIM(v.area) = ?')
+    params.push(q.area)
+  }
+  if (q.year) {
+    where.push('TRIM(v.year) = ?')
+    params.push(q.year)
+  }
+  if (typeof q.scoreMin === 'number' && Number.isFinite(q.scoreMin)) {
+    where.push('CAST(v.score AS REAL) >= ?')
+    params.push(q.scoreMin)
+  }
   if (q.wd && q.wd.trim()) {
     const kw = `%${q.wd.trim()}%`
     where.push('(v.name LIKE ? OR v.norm_name LIKE ? OR v.actors LIKE ? OR v.intro LIKE ?)')
@@ -290,6 +356,10 @@ export function listVideos(q: VideoQuery): VideoList {
   }
 
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : ''
+
+  let orderBy = 'v.updated_at DESC, v.id DESC'
+  if (q.sort === 'score') orderBy = 'CAST(v.score AS REAL) DESC, v.id DESC'
+  else if (q.sort === 'year') orderBy = 'v.year DESC, v.id DESC'
 
   // 跨源同名聚合：同一归一化名取组内最小 id 的一条为主条目
   const group = `(SELECT norm_name, MIN(id) AS mid
@@ -302,11 +372,22 @@ export function listVideos(q: VideoQuery): VideoList {
       `SELECT v.* FROM videos v
        JOIN ${group} g ON v.norm_name = g.norm_name AND v.id = g.mid
        ${whereSql}
-       ORDER BY v.updated_at DESC, v.id DESC LIMIT ? OFFSET ?`
+       ORDER BY ${orderBy} LIMIT ? OFFSET ?`
     )
     .all(...params, ...params, q.size, offset) as unknown as VideoRow[]
 
   return { items, total, page: q.page, size: q.size }
+}
+
+/** 可选筛选维度：库内出现过的地区与年份 */
+export function listFilters(): { areas: string[]; years: string[] } {
+  const areas = db
+    .prepare("SELECT DISTINCT TRIM(area) AS area FROM videos WHERE TRIM(area) != '' ORDER BY area ASC")
+    .all() as { area: string }[]
+  const years = db
+    .prepare("SELECT DISTINCT TRIM(year) AS year FROM videos WHERE TRIM(year) != '' ORDER BY year DESC")
+    .all() as { year: string }[]
+  return { areas: areas.map((a) => a.area), years: years.map((y) => y.year) }
 }
 
 export interface DetailLine {
@@ -392,4 +473,17 @@ export function stats(): { sources: number; videos: number; episodes: number; db
   const episodes = (db.prepare('SELECT COUNT(*) AS c FROM episodes').get() as { c: number }).c
   const dbSizeBytes = fileSize(DB_PATH) + fileSize(`${DB_PATH}-wal`) + fileSize(`${DB_PATH}-shm`)
   return { sources, videos, episodes, dbSizeBytes }
+}
+
+/** 清空本地采集库（源 / 分类 / 影片 / 选集 / FTS），单事务后收缩 WAL；不可恢复 */
+export function resetLibrary(): void {
+  withTx(() => {
+    db.exec('DELETE FROM videos_fts')
+    db.exec('DELETE FROM episodes')
+    db.exec('DELETE FROM lines')
+    db.exec('DELETE FROM videos')
+    db.exec('DELETE FROM categories')
+    db.exec('DELETE FROM sources')
+  })
+  checkpoint('TRUNCATE')
 }

@@ -164,6 +164,10 @@ const state = {
   // 首页
   typeId: savedView.typeId || '',
   sourceId: savedView.sourceId || '',
+  area: savedView.area || '',
+  year: savedView.year || '',
+  score: savedView.score || '',
+  sort: savedView.sort || '',
   page: 1,
   // 详情
   detail: null,
@@ -174,7 +178,14 @@ const state = {
 }
 
 function saveView() {
-  saveStore(VIEW_KEY, { sourceId: state.sourceId, typeId: state.typeId })
+  saveStore(VIEW_KEY, {
+    sourceId: state.sourceId,
+    typeId: state.typeId,
+    area: state.area,
+    year: state.year,
+    score: state.score,
+    sort: state.sort
+  })
 }
 
 function parseRoute() {
@@ -198,7 +209,7 @@ function navigate(path) {
 }
 
 function setNavActive(segs) {
-  const map = { home: 'home', shelf: 'shelf', admin: 'sources', sources: 'sources' }
+  const map = { home: 'home', shelf: 'shelf', admin: 'sources', sources: 'sources', settings: 'settings' }
   const key = segs[0] || 'home'
   document.querySelectorAll('.nav-link').forEach((a) => {
     a.classList.toggle('active', a.dataset.nav === map[key])
@@ -230,6 +241,8 @@ async function render() {
     await renderSearch(query.wd || '')
   } else if (root === 'admin' || root === 'sources') {
     renderSources()
+  } else if (root === 'settings') {
+    renderSettings()
   } else if (root === 'shelf') {
     renderShelf()
   } else {
@@ -255,6 +268,12 @@ async function renderHome() {
       ? await api('/api/categories?sourceId=' + encodeURIComponent(state.sourceId))
       : { items: [] }
 
+    const filters = await api('/api/filters')
+
+    // 已选地区 / 年份若已不在库内，回退到全部
+    if (state.area && !filters.areas.includes(state.area)) state.area = ''
+    if (state.year && !filters.years.includes(state.year)) state.year = ''
+
     // 有效分类：有影片且名称非空；当前选中分类若已失效则回退到全部
     const validCats = cats.items.filter((c) => c.count > 0 && String(c.name || '').trim())
     const validTypeIds = new Set(validCats.map((c) => String(c.type_id)))
@@ -265,6 +284,10 @@ async function renderHome() {
     const params = new URLSearchParams()
     if (state.typeId) params.set('typeId', state.typeId)
     if (state.sourceId) params.set('sourceId', state.sourceId)
+    if (state.area) params.set('area', state.area)
+    if (state.year) params.set('year', state.year)
+    if (state.score) params.set('score', state.score)
+    if (state.sort) params.set('sort', state.sort)
     params.set('page', String(state.page))
     params.set('size', String(PAGE_SIZE))
     const list = await api('/api/videos?' + params.toString())
@@ -287,14 +310,54 @@ async function renderHome() {
         ].join('')
       : ''
 
+    const filterBar = `
+      <div class="filter-bar">
+        <select class="btn" id="filterArea">
+          <option value="">全部地区</option>
+          ${filters.areas.map((a) => `<option value="${esc(a)}" ${state.area === a ? 'selected' : ''}>${esc(a)}</option>`).join('')}
+        </select>
+        <select class="btn" id="filterYear">
+          <option value="">全部年份</option>
+          ${filters.years.map((y) => `<option value="${esc(y)}" ${state.year === y ? 'selected' : ''}>${esc(y)}</option>`).join('')}
+        </select>
+        <select class="btn" id="filterScore">
+          <option value="">不限评分</option>
+          <option value="7" ${state.score === '7' ? 'selected' : ''}>7 分以上</option>
+          <option value="8" ${state.score === '8' ? 'selected' : ''}>8 分以上</option>
+          <option value="9" ${state.score === '9' ? 'selected' : ''}>9 分以上</option>
+        </select>
+        <select class="btn" id="filterSort">
+          <option value="" ${state.sort === '' ? 'selected' : ''}>最新入库</option>
+          <option value="score" ${state.sort === 'score' ? 'selected' : ''}>评分最高</option>
+          <option value="year" ${state.sort === 'year' ? 'selected' : ''}>年份最新</option>
+        </select>
+      </div>`
+
     $view.innerHTML = `
       <div class="cat-bar source-bar">${sourceChips}</div>
       ${catChips ? `<div class="cat-bar">${catChips}</div>` : ''}
+      ${filterBar}
       ${list.items.length ? `<div class="grid">${list.items.map(posterCard).join('')}</div>` : emptyRow('库内暂无影片，先到「源管理」添加并采集')}
       ${pagerHtml(list.page, list.size, list.total)}
     `
+
+    bindFilterBarEvents()
   } catch (e) {
     $view.innerHTML = emptyRow(e.message)
+  }
+}
+
+function bindFilterBarEvents() {
+  const map = { filterArea: 'area', filterYear: 'year', filterScore: 'score', filterSort: 'sort' }
+  for (const [id, key] of Object.entries(map)) {
+    const el = document.getElementById(id)
+    if (!el) continue
+    el.onchange = () => {
+      state[key] = el.value
+      state.page = 1
+      saveView()
+      renderHome()
+    }
   }
 }
 
@@ -305,6 +368,10 @@ async function renderSearch(wd) {
     const params = new URLSearchParams()
     if (wd) params.set('wd', wd)
     if (state.sourceId) params.set('sourceId', state.sourceId)
+    if (state.area) params.set('area', state.area)
+    if (state.year) params.set('year', state.year)
+    if (state.score) params.set('score', state.score)
+    if (state.sort) params.set('sort', state.sort)
     params.set('page', String(state.page))
     params.set('size', String(PAGE_SIZE))
     const list = await api('/api/videos?' + params.toString())
@@ -566,6 +633,17 @@ async function renderSources() {
           <input id="srcUrl" type="url" placeholder="采集源地址，如 https://example.com/api.php/provide/vod" autocomplete="off">
           <button class="btn btn-primary" type="submit">添加源</button>
         </form>
+        <div class="card import-panel">
+          <button class="btn" id="toggleImport" type="button">批量导入 ▾</button>
+          <div class="import-body" id="importBody" hidden>
+            <input id="importUrl" type="url" placeholder="远程源清单地址（可选）" autocomplete="off">
+            <textarea id="importJson" rows="4" placeholder="或粘贴源集合 JSON：[{&quot;name&quot;:&quot;示例&quot;,&quot;url&quot;:&quot;https://...&quot;}]"></textarea>
+            <div class="source-actions">
+              <button class="btn btn-primary" id="importBtn" type="button">导入源</button>
+            </div>
+            <div class="collect-result" id="importResult" hidden></div>
+          </div>
+        </div>
         <div class="source-list" id="sourceList"></div>
       </div>
     `
@@ -591,6 +669,34 @@ async function renderSources() {
       }
     }
 
+    const importBody = document.getElementById('importBody')
+    document.getElementById('toggleImport').onclick = () => {
+      importBody.hidden = !importBody.hidden
+    }
+    document.getElementById('importBtn').onclick = async () => {
+      const remoteUrl = document.getElementById('importUrl').value.trim()
+      const json = document.getElementById('importJson').value.trim()
+      const box = document.getElementById('importResult')
+      if (!remoteUrl && !json) return toast('请填写远程清单地址或粘贴 JSON')
+      let body
+      try {
+        body = remoteUrl ? { remoteUrl } : { items: JSON.parse(json) }
+      } catch {
+        return toast('JSON 格式有误')
+      }
+      box.hidden = false
+      box.innerHTML = '<span class="spinner" style="display:inline-block"></span> 导入中…'
+      try {
+        const data = await api('/api/sources/import', { method: 'POST', body: JSON.stringify(body) })
+        const r = data.result
+        box.innerHTML = `解析 ${data.total} 个 · 新增 ${r.added} · 更新 ${r.updated} · 跳过 ${r.skipped}`
+        toast('导入完成')
+        renderSources()
+      } catch (err) {
+        box.innerHTML = `<div class="err">${esc(err.message)}</div>`
+      }
+    }
+
     bindSourceListEvents()
   } catch (e) {
     $view.innerHTML = emptyRow(e.message)
@@ -613,6 +719,7 @@ function sourceCard(s) {
           <option value="30">近 30 天</option>
           <option value="0">全部</option>
         </select>
+        <button class="btn" data-edit="${s.id}">修改</button>
         <button class="btn btn-primary" data-collect="${s.id}">开始采集</button>
         <button class="btn btn-danger" data-del="${s.id}">删除源</button>
       </div>
@@ -622,6 +729,14 @@ function sourceCard(s) {
       <span>最近同步：${timeAgo(s.last_sync_at)}</span>
       <span>${s.videos} 部 · ${s.episodes} 集 · 记录 ${fmtSize(s.recordBytes)}</span>
       ${s.message ? `<span class="warn">${esc(s.message)}</span>` : ''}
+    </div>
+    <div class="source-edit" hidden>
+      <input id="edit-name-${s.id}" type="text" placeholder="源名称" value="${esc(s.name)}" autocomplete="off">
+      <input id="edit-url-${s.id}" type="url" placeholder="采集源地址" value="${esc(s.url)}" autocomplete="off">
+      <div class="source-actions">
+        <button class="btn btn-primary" data-save="${s.id}">保存</button>
+        <button class="btn" data-cancel="${s.id}">取消</button>
+      </div>
     </div>
     <div class="collect-result" id="result-${s.id}" hidden></div>
   </div>`
@@ -633,6 +748,38 @@ function bindSourceListEvents() {
   list.onclick = async (e) => {
     const collectBtn = e.target.closest('[data-collect]')
     const delBtn = e.target.closest('[data-del]')
+    const editBtn = e.target.closest('[data-edit]')
+    const saveBtn = e.target.closest('[data-save]')
+    const cancelBtn = e.target.closest('[data-cancel]')
+
+    if (editBtn) {
+      const card = editBtn.closest('.source-card')
+      const box = card.querySelector('.source-edit')
+      if (box) box.hidden = false
+      return
+    }
+
+    if (cancelBtn) {
+      const card = cancelBtn.closest('.source-card')
+      const box = card.querySelector('.source-edit')
+      if (box) box.hidden = true
+      return
+    }
+
+    if (saveBtn) {
+      const id = Number(saveBtn.dataset.save)
+      const name = document.getElementById('edit-name-' + id).value.trim()
+      const url = document.getElementById('edit-url-' + id).value.trim()
+      if (!url) return toast('请填写源地址')
+      try {
+        await api('/api/sources/' + id, { method: 'PUT', body: JSON.stringify({ name, url }) })
+        toast('已保存')
+        renderSources()
+      } catch (err) {
+        toast(err.message)
+      }
+      return
+    }
 
     if (collectBtn) {
       const id = Number(collectBtn.dataset.collect)
@@ -709,6 +856,158 @@ function renderShelf() {
       if (!confirm('清空全部播放历史？')) return
       clearHist()
       renderShelf()
+    }
+  }
+}
+
+// ---------- 设置 / 存储管理 ----------
+function localStorageBytes() {
+  let bytes = 0
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i)
+    if (k) bytes += (localStorage.getItem(k) || '').length + k.length
+  }
+  return bytes * 2
+}
+
+async function renderSettings() {
+  $view.innerHTML = loadingRow()
+  let stat = { sources: 0, videos: 0, episodes: 0, dbSizeBytes: 0 }
+  try {
+    const health = await api('/api/health')
+    stat = health.stats
+  } catch (e) {
+    $view.innerHTML = emptyRow(e.message)
+    return
+  }
+
+  const favCount = getFavs().length
+  const histCount = getHist().length
+  const lsBytes = localStorageBytes()
+  let persisted = false
+  try {
+    persisted = await navigator.storage.persisted()
+  } catch {
+    persisted = false
+  }
+
+  $view.innerHTML = `
+    <div class="settings card">
+      <div class="setting-head">
+        <h2>本地存储</h2>
+        <div class="actions">
+          <button class="btn" id="resetPrefs">重置页面偏好</button>
+          <button class="btn btn-danger" id="resetDb">清空采集库</button>
+        </div>
+      </div>
+
+      <div class="persist-row">
+        <span class="hint">持久化存储</span>
+        <span class="tag ${persisted ? 'on' : ''}">${persisted ? '已锁定' : '未锁定'}</span>
+        ${persisted ? '' : '<button class="btn btn-ghost sm" id="persistBtn">请求锁定</button>'}
+      </div>
+
+      <ul class="usage">
+        <li>
+          <div class="usage-main">
+            <div class="usage-name">本地采集库 <span class="tag">SQLite</span></div>
+            <div class="hint">采集源、影片与选集记录，存于本机后端</div>
+          </div>
+          <div class="usage-right">
+            <span class="usage-size">${stat.sources} 源 · ${stat.videos} 部 · ${stat.episodes} 集 · ${fmtSize(stat.dbSizeBytes)}</span>
+          </div>
+        </li>
+        <li>
+          <div class="usage-main">
+            <div class="usage-name">我的收藏 <span class="tag">localStorage</span></div>
+            <div class="hint">手动标记收藏的影片</div>
+          </div>
+          <div class="usage-right">
+            <span class="usage-size">${favCount} 条</span>
+            <button class="btn btn-ghost sm" id="clearFavs">清除</button>
+          </div>
+        </li>
+        <li>
+          <div class="usage-main">
+            <div class="usage-name">播放历史 <span class="tag">localStorage</span></div>
+            <div class="hint">最近播放的影片与集数</div>
+          </div>
+          <div class="usage-right">
+            <span class="usage-size">${histCount} 条</span>
+            <button class="btn btn-ghost sm" id="clearHistBtn">清除</button>
+          </div>
+        </li>
+        <li>
+          <div class="usage-main">
+            <div class="usage-name">页面偏好 <span class="tag">localStorage</span></div>
+            <div class="hint">当前源、分类、地区、年份、评分与排序选择</div>
+          </div>
+          <div class="usage-right">
+            <span class="usage-size">${fmtSize(lsBytes)}</span>
+          </div>
+        </li>
+      </ul>
+
+      <p class="setting-desc hint">
+        封面海报由浏览器直连上游图床展示，不写入本地缓存；媒体流不落本地库。
+        「清空采集库」会删除全部源、影片与选集，不可恢复；收藏与历史仅存当前浏览器，换浏览器 / 设备不同步。
+      </p>
+    </div>
+  `
+
+  const clearFavs = document.getElementById('clearFavs')
+  if (clearFavs) {
+    clearFavs.onclick = () => {
+      saveStore(FAV_KEY, [])
+      toast('已清空收藏')
+      renderSettings()
+    }
+  }
+  const clearHistBtn = document.getElementById('clearHistBtn')
+  if (clearHistBtn) {
+    clearHistBtn.onclick = () => {
+      clearHist()
+      toast('已清空播放历史')
+      renderSettings()
+    }
+  }
+  const resetPrefs = document.getElementById('resetPrefs')
+  if (resetPrefs) {
+    resetPrefs.onclick = () => {
+      saveStore(VIEW_KEY, {})
+      state.sourceId = ''
+      state.typeId = ''
+      state.area = ''
+      state.year = ''
+      state.score = ''
+      state.sort = ''
+      state.page = 1
+      toast('已重置页面偏好')
+      renderSettings()
+    }
+  }
+  const resetDb = document.getElementById('resetDb')
+  if (resetDb) {
+    resetDb.onclick = async () => {
+      if (!confirm('将清空全部采集源、影片与选集，且不可恢复，确认继续？')) return
+      try {
+        await api('/api/reset-db', { method: 'POST' })
+        toast('采集库已清空')
+        renderSettings()
+      } catch (err) {
+        toast(err.message)
+      }
+    }
+  }
+  const persistBtn = document.getElementById('persistBtn')
+  if (persistBtn) {
+    persistBtn.onclick = async () => {
+      try {
+        await navigator.storage.persist()
+        renderSettings()
+      } catch {
+        toast('当前环境不支持持久化锁定')
+      }
     }
   }
 }

@@ -1,6 +1,7 @@
 import express, { type Request, type Response, type NextFunction } from 'express'
 import * as repo from './repo.js'
 import { collectSource } from './collector.js'
+import { parseSourceList } from './parse.js'
 import { DEFAULT_MAX_PAGES, PAGE_SIZE } from './config.js'
 
 type Handler = (req: Request, res: Response, next: NextFunction) => Promise<void> | void
@@ -81,6 +82,14 @@ export function registerRoutes(app: express.Express): void {
     res.json({ ok: true, stats: repo.stats() })
   })
 
+  app.post(
+    '/api/reset-db',
+    wrap((_req, res) => {
+      repo.resetLibrary()
+      res.json({ ok: true, stats: repo.stats() })
+    })
+  )
+
   app.get('/api/sources', (_req, res) => {
     res.json({ items: repo.listSourcesWithStats() })
   })
@@ -111,6 +120,70 @@ export function registerRoutes(app: express.Express): void {
     })
   )
 
+  app.put(
+    '/api/sources/:id',
+    wrap((req, res) => {
+      const id = Number(req.params.id)
+      if (!Number.isFinite(id)) {
+        res.status(400).json({ error: 'id 无效' })
+        return
+      }
+      const { name, url } = (req.body ?? {}) as { name?: string; url?: string }
+      if (!url || !url.trim()) {
+        res.status(400).json({ error: 'url 不能为空' })
+        return
+      }
+      const r = repo.updateSource(id, (name || url).trim(), url.trim())
+      if (r.error) {
+        res.status(400).json({ error: r.error })
+        return
+      }
+      res.json({ item: r.item })
+    })
+  )
+
+  app.post(
+    '/api/sources/import',
+    wrap(async (req, res) => {
+      const body = (req.body ?? {}) as { items?: unknown; remoteUrl?: string }
+      let items: { name: string; url: string }[] = []
+
+      if (Array.isArray(body.items)) {
+        items = parseSourceList(JSON.stringify(body.items))
+      } else if (body.remoteUrl) {
+        const u = String(body.remoteUrl).trim()
+        if (!/^https?:\/\//i.test(u)) {
+          res.status(400).json({ error: '远程地址无效' })
+          return
+        }
+        const ctrl = new AbortController()
+        const timer = setTimeout(() => ctrl.abort(), 10000)
+        try {
+          const up = new URL(u)
+          const resp = await fetch(u, {
+            redirect: 'follow',
+            signal: ctrl.signal,
+            headers: { Referer: up.origin, 'User-Agent': 'Mozilla/5.0' }
+          })
+          const text = await resp.text()
+          items = parseSourceList(text)
+        } catch {
+          res.status(502).json({ error: '远程清单拉取失败' })
+          return
+        } finally {
+          clearTimeout(timer)
+        }
+      }
+
+      if (!items.length) {
+        res.status(400).json({ error: '未解析出可用源' })
+        return
+      }
+      const result = repo.importSources(items)
+      res.json({ result, total: items.length })
+    })
+  )
+
   app.post(
     '/api/collect',
     wrap(async (req, res) => {
@@ -137,13 +210,22 @@ export function registerRoutes(app: express.Express): void {
     res.json({ items: repo.listCategories(sourceId) })
   })
 
+  app.get('/api/filters', (_req, res) => {
+    res.json(repo.listFilters())
+  })
+
   app.get('/api/videos', (req, res) => {
     const page = Math.max(1, Number(req.query.page) || 1)
     const size = Math.max(1, Number(req.query.size) || PAGE_SIZE)
     const sourceId = req.query.sourceId ? Number(req.query.sourceId) : undefined
     const typeId = req.query.typeId ? String(req.query.typeId) : undefined
+    const area = req.query.area ? String(req.query.area) : undefined
+    const year = req.query.year ? String(req.query.year) : undefined
+    const scoreRaw = req.query.score ? Number(req.query.score) : NaN
+    const scoreMin = Number.isFinite(scoreRaw) ? scoreRaw : undefined
+    const sort = req.query.sort ? String(req.query.sort) : undefined
     const wd = req.query.wd ? String(req.query.wd) : undefined
-    res.json(repo.listVideos({ wd, sourceId, typeId, page, size }))
+    res.json(repo.listVideos({ wd, sourceId, typeId, area, year, scoreMin, sort, page, size }))
   })
 
   app.get(

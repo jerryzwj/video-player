@@ -152,3 +152,29 @@ export function cleanText(s: string): string {
     .replace(/\s+/g, ' ')
     .trim()
 }
+
+/** 解析源集合 JSON（数组或 {sources|list|sites:[...]}），元素可为字符串地址或 {url/api/path, name/title} */
+export function parseSourceList(text: string): Source[] {
+  let data: unknown
+  try {
+    data = JSON.parse(text)
+  } catch {
+    return []
+  }
+  const obj = data as Record<string, unknown>
+  const raw: unknown = Array.isArray(data)
+    ? data
+    : (obj?.list ?? obj?.sources ?? obj?.sites ?? [])
+  const arr = (Array.isArray(raw) ? raw : []) as Record<string, unknown>[]
+  const out: Source[] = []
+  for (const v of arr) {
+    if (typeof v === 'string') {
+      if (/^https?:\/\//i.test(v)) out.push({ name: v, url: v })
+      continue
+    }
+    const url = String(v.url ?? v.api ?? v.path ?? '')
+    const name = String(v.name ?? v.title ?? url)
+    if (/^https?:\/\//i.test(url)) out.push({ name: name || url, url })
+  }
+  return out
+}
