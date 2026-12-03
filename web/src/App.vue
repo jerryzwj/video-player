@@ -151,13 +151,17 @@ async function doImportRemote() {
 
 .nav-link {
   padding: 8px 14px;
-  border-radius: var(--radius-sm);
-  color: var(--text-sub);
+  border-radius: 10px;
+  border: 0;
+  background: transparent;
+  color: var(--text-faint);
+  white-space: nowrap;
 }
 
 .nav-link.router-link-active {
   color: var(--accent);
   background: var(--accent-bg);
+  font-weight: 600;
 }
 
 .top-action {

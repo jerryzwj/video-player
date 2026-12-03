@@ -117,18 +117,22 @@ async function testAll() {
             @change="state.currentUrl = s.url"
           />
           <div class="source-meta">
-            <div class="source-name">{{ s.name }}</div>
-            <div class="hint source-url">{{ s.url }}</div>
+            <div class="source-line">
+              <span class="source-name">{{ s.name }}</span>
+              <div class="row-actions">
+                <button class="btn sm" @click="startEdit(s)">修改</button>
+                <button class="btn sm btn-ghost danger" @click="removeSource(s.url)">删除</button>
+              </div>
+            </div>
+            <div class="source-url-row">
+              <span class="hint source-url">{{ s.url }}</span>
+              <span class="speed">
+                <span v-if="speedErr[s.url]" class="warn">{{ speedErr[s.url] }}</span>
+                <span v-else-if="speeds[s.url] != null" class="ok">{{ speeds[s.url] }} ms</span>
+              </span>
+            </div>
           </div>
         </label>
-        <div class="row-actions">
-          <span class="speed">
-            <span v-if="speedErr[s.url]" class="warn">{{ speedErr[s.url] }}</span>
-            <span v-else-if="speeds[s.url] != null" class="ok">{{ speeds[s.url] }} ms</span>
-          </span>
-          <button class="btn" @click="startEdit(s)">修改</button>
-          <button class="btn btn-ghost danger" @click="removeSource(s.url)">删除</button>
-        </div>
       </template>
     </div>
 
@@ -208,32 +212,62 @@ h2 {
 .source-meta {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.source-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   min-width: 0;
 }
 
 .source-name {
   font-weight: 600;
   font-size: 14px;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.source-url-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
 }
 
 .source-url {
   word-break: break-all;
   font-size: 12px;
   color: var(--text-faint);
+  flex: 1;
+  min-width: 0;
 }
 
 .row-actions {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
+}
+
+.btn.sm {
+  padding: 4px 10px;
+  font-size: 12px;
 }
 
 .speed {
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
-  min-width: 64px;
+  flex-shrink: 0;
   font-size: 12px;
 }
 
@@ -346,16 +380,6 @@ h2 {
   }
   .section-actions {
     width: 100%;
-  }
-  .source-row {
-    flex-wrap: wrap;
-  }
-  .radio {
-    flex: 1 1 100%;
-  }
-  .row-actions {
-    width: 100%;
-    justify-content: flex-end;
   }
   .inp {
     min-width: 120px;
