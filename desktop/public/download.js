@@ -126,7 +126,7 @@ async function fetchBuffer(url, signal) {
 
 const SEG_RETRY = 2
 
-/** 分片下载：4xx（含 404）直接失败；5xx/429/网络错误退避重试 */
+/** 分片下载：4xx（含 404）直接失败；5xx/429/网络错误直连退避重试 */
 async function fetchBufferRetry(url, signal) {
   let lastErr
   for (let attempt = 0; attempt <= SEG_RETRY; attempt++) {

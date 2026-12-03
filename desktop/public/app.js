@@ -209,7 +209,7 @@ function navigate(path) {
 }
 
 function setNavActive(segs) {
-  const map = { home: 'home', shelf: 'shelf', admin: 'sources', sources: 'sources', settings: 'settings' }
+  const map = { home: 'home', shelf: 'shelf', admin: 'admin', sources: 'admin', settings: 'settings' }
   const key = segs[0] || 'home'
   document.querySelectorAll('.nav-link').forEach((a) => {
     a.classList.toggle('active', a.dataset.nav === map[key])
@@ -231,6 +231,7 @@ function destroyPlayer() {
 
 async function render() {
   destroyPlayer()
+  closeAddSourceModal()
   const { segs, query } = parseRoute()
   setNavActive(segs)
   const root = segs[0] || 'home'
@@ -256,9 +257,11 @@ async function renderHome() {
   try {
     const sources = await api('/api/sources')
     const sourceList = sources.items
+    // 主页只展示已采集到影片的源；尚未采集（0 部）的源不在主页出现
+    const activeSources = sourceList.filter((s) => Number(s.videos) > 0)
 
-    // 恢复的源若已被删除，回退到全部源
-    if (state.sourceId && !sourceList.some((s) => String(s.id) === state.sourceId)) {
+    // 恢复的源若已被删除或尚未采集，回退到全部源
+    if (state.sourceId && !activeSources.some((s) => String(s.id) === state.sourceId)) {
       state.sourceId = ''
       state.typeId = ''
     }
@@ -294,7 +297,7 @@ async function renderHome() {
 
     const sourceChips = [
       `<button class="chip ${state.sourceId === '' ? 'active' : ''}" data-source="">全部源</button>`,
-      ...sourceList.map(
+      ...activeSources.map(
         (s) =>
           `<button class="chip ${state.sourceId === String(s.id) ? 'active' : ''}" data-source="${s.id}">${esc(s.name)}</button>`
       )
@@ -731,6 +734,72 @@ function bindDetailEvents() {
 }
 
 // ---------- 源管理 ----------
+function closeAddSourceModal() {
+  const old = document.getElementById('addSourceModal')
+  if (old) old.remove()
+}
+
+function openAddSourceModal() {
+  closeAddSourceModal()
+  const mask = document.createElement('div')
+  mask.className = 'modal-mask'
+  mask.id = 'addSourceModal'
+  mask.innerHTML = `
+    <div class="modal-card" role="dialog" aria-modal="true">
+      <div class="modal-head">
+        <h3>添加采集源</h3>
+        <button class="modal-x" type="button" data-close aria-label="关闭">×</button>
+      </div>
+      <form id="addSourceForm" class="modal-body">
+        <label class="modal-field">
+          <span class="modal-label">源名称（可选）</span>
+          <input id="addSrcName" type="text" placeholder="如 最大资源网" autocomplete="off">
+        </label>
+        <label class="modal-field">
+          <span class="modal-label">源地址</span>
+          <input id="addSrcUrl" type="url" placeholder="https://example.com/api.php/provide/vod" autocomplete="off">
+        </label>
+        <div class="modal-actions">
+          <button class="btn" type="button" data-close>取消</button>
+          <button class="btn btn-primary" type="submit">保存</button>
+        </div>
+      </form>
+    </div>`
+  document.body.appendChild(mask)
+
+  const onKey = (e) => {
+    if (e.key === 'Escape') close()
+  }
+  const close = () => {
+    document.removeEventListener('keydown', onKey)
+    closeAddSourceModal()
+  }
+  document.addEventListener('keydown', onKey)
+  mask.addEventListener('click', (e) => {
+    if (e.target === mask || e.target.closest('[data-close]')) close()
+  })
+
+  const form = document.getElementById('addSourceForm')
+  form.onsubmit = async (e) => {
+    e.preventDefault()
+    const name = document.getElementById('addSrcName').value.trim()
+    const url = document.getElementById('addSrcUrl').value.trim()
+    if (!url) return toast('请填写源地址')
+    const submitBtn = form.querySelector('[type=submit]')
+    submitBtn.disabled = true
+    try {
+      await api('/api/sources', { method: 'POST', body: JSON.stringify({ name, url }) })
+      close()
+      toast('已添加，可开始采集')
+      renderSources()
+    } catch (err) {
+      toast(err.message)
+      submitBtn.disabled = false
+    }
+  }
+  document.getElementById('addSrcUrl').focus()
+}
+
 async function renderSources() {
   $view.innerHTML = loadingRow()
   try {
@@ -740,17 +809,16 @@ async function renderSources() {
 
     $view.innerHTML = `
       <div class="sources-wrap">
+        <div class="sources-head">
+          <h2 class="sources-title">采集源</h2>
+          <button class="btn btn-primary" id="addSourceBtn" type="button">＋ 添加源</button>
+        </div>
         <div class="stat-row card">
           <div class="stat-item"><div class="num">${stat.sources}</div><div class="label">采集源</div></div>
           <div class="stat-item"><div class="num">${stat.videos}</div><div class="label">影片</div></div>
           <div class="stat-item"><div class="num">${stat.episodes}</div><div class="label">选集</div></div>
           <div class="stat-item"><div class="num">${fmtSize(stat.dbSizeBytes)}</div><div class="label">库体积</div></div>
         </div>
-        <form class="source-form card" id="sourceForm">
-          <input id="srcName" type="text" placeholder="源名称（可选）" autocomplete="off">
-          <input id="srcUrl" type="url" placeholder="采集源地址，如 https://example.com/api.php/provide/vod" autocomplete="off">
-          <button class="btn btn-primary" type="submit">添加源</button>
-        </form>
         <div class="card import-panel">
           <button class="btn" id="toggleImport" type="button">批量导入 ▾</button>
           <div class="import-body" id="importBody" hidden>
@@ -773,19 +841,7 @@ async function renderSources() {
       list.innerHTML = sources.map(sourceCard).join('')
     }
 
-    document.getElementById('sourceForm').onsubmit = async (e) => {
-      e.preventDefault()
-      const name = document.getElementById('srcName').value.trim()
-      const url = document.getElementById('srcUrl').value.trim()
-      if (!url) return toast('请填写源地址')
-      try {
-        await api('/api/sources', { method: 'POST', body: JSON.stringify({ name, url }) })
-        toast('已添加，可开始采集')
-        renderSources()
-      } catch (err) {
-        toast(err.message)
-      }
-    }
+    document.getElementById('addSourceBtn').onclick = openAddSourceModal
 
     const importBody = document.getElementById('importBody')
     document.getElementById('toggleImport').onclick = () => {

@@ -574,14 +574,89 @@ textarea {
   gap: 18px;
 }
 
-.source-form {
-  display: grid;
-  grid-template-columns: 180px 1fr auto;
-  gap: 10px;
-  padding: 16px;
+.sources-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
-.source-form input {
+.sources-title {
+  font-size: 16px;
+  margin: 0;
+}
+
+.modal-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.modal-card {
+  width: 420px;
+  max-width: 100%;
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 18px;
+  border-bottom: 1px solid var(--border);
+}
+
+.modal-head h3 {
+  font-size: 16px;
+  margin: 0;
+}
+
+.modal-x {
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--border);
+  background: var(--bg-3);
+  border-radius: var(--radius-sm);
+  color: var(--text-sub);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.modal-x:hover {
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+.modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px;
+}
+
+.modal-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.modal-label {
+  font-size: 13px;
+  color: var(--text-sub);
+}
+
+.modal-field input {
   background: var(--bg-3);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
@@ -590,8 +665,15 @@ textarea {
   outline: none;
 }
 
-.source-form input:focus {
+.modal-field input:focus {
   border-color: var(--accent);
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 4px;
 }
 
 .import-panel {
@@ -1169,9 +1251,6 @@ textarea {
 
 @media (max-width: 900px) {
   .stage {
-    grid-template-columns: 1fr;
-  }
-  .source-form {
     grid-template-columns: 1fr;
   }
 }
