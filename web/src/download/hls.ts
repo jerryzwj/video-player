@@ -9,7 +9,35 @@ export interface DownloadProgress {
   bytes?: number
 }
 
+export interface DownloadTaskLike {
+  url: string
+  buffers?: (ArrayBuffer | null)[]
+}
+
+export interface DownloadEpisodeTask extends DownloadTaskLike {
+  dramaName: string
+  epName: string
+}
+
 const CONCURRENCY = 5
+
+/** 按真实流类型判定保存后缀与 MIME：HLS/未知清单默认 TS；直链按扩展名识别 */
+function containerOf(url: string): { ext: string; mime: string } {
+  const path = String(url || '').split(/[?#]/)[0].toLowerCase()
+  if (/\.(mp4|m4v|mov|f4v)$/.test(path)) return { ext: 'mp4', mime: 'video/mp4' }
+  if (/\.(ts|m2t|m2ts)$/.test(path)) return { ext: 'ts', mime: 'video/mp2t' }
+  if (/\.mkv$/.test(path)) return { ext: 'mkv', mime: 'video/x-matroska' }
+  if (/\.flv$/.test(path)) return { ext: 'flv', mime: 'video/x-flv' }
+  return { ext: 'ts', mime: 'video/mp2t' }
+}
+
+/** 加密解密依赖 WebCrypto；非安全上下文（非 HTTPS / 非 127.0.0.1）下 subtle 不可用 */
+function requireSubtle(): SubtleCrypto {
+  if (typeof crypto === 'undefined' || !crypto.subtle) {
+    throw new Error('当前环境不支持加密解密，请用 HTTPS 或本地 127.0.0.1 访问')
+  }
+  return crypto.subtle
+}
 
 function proxyUrl(raw: string): string {
   const q = new URLSearchParams({ src: raw })
@@ -88,7 +116,7 @@ async function parseMedia(
       let key = keyCache.get(keyUrl)
       if (!key) {
         const keyBuf = await fetchBuffer(keyUrl, signal)
-        key = await crypto.subtle.importKey('raw', keyBuf, { name: 'AES-CBC' }, false, [
+        key = await requireSubtle().importKey('raw', keyBuf, { name: 'AES-CBC' }, false, [
           'decrypt'
         ])
         keyCache.set(keyUrl, key)
@@ -139,24 +167,30 @@ async function pickVariant(body: string, base: string): Promise<string> {
 }
 
 async function downloadSegments(
+  task: DownloadTaskLike,
   segments: Segment[],
   onProgress: (p: DownloadProgress) => void,
   signal?: AbortSignal
 ): Promise<Blob> {
-  const buffers: ArrayBuffer[] = new Array(segments.length)
-  let done = 0
+  // 续传：清单分片数与已存缓冲一致时复用，跳过已完成分片；不一致则整批重下
+  const reused = Array.isArray(task.buffers) && task.buffers.length === segments.length
+  const buffers: (ArrayBuffer | null)[] =
+    reused && task.buffers ? task.buffers : new Array(segments.length).fill(null)
+  task.buffers = buffers
+  let done = buffers.filter(Boolean).length
   let cursor = 0
-  let bytesLoaded = 0
+  let bytesLoaded = buffers.reduce((s, b) => s + (b ? b.byteLength : 0), 0)
 
   async function worker() {
     while (cursor < segments.length) {
       const idx = cursor++
+      if (buffers[idx]) continue
       const seg = segments[idx]
       const data = await fetchBuffer(seg.url, signal)
       let out = data
       if (seg.key) {
         const iv = seg.iv ?? seqToIv(idx)
-        out = await crypto.subtle.decrypt(
+        out = await requireSubtle().decrypt(
           { name: 'AES-CBC', iv: iv as BufferSource },
           seg.key,
           data
@@ -170,7 +204,8 @@ async function downloadSegments(
   }
 
   await Promise.all(Array.from({ length: CONCURRENCY }, worker))
-  return new Blob(buffers, { type: 'video/mp2t' })
+  const container = containerOf(task.url)
+  return new Blob(buffers.filter((b): b is ArrayBuffer => Boolean(b)), { type: container.mime })
 }
 
 function triggerDownload(blob: Blob, filename: string): void {
@@ -189,16 +224,21 @@ function safeName(name: string): string {
 }
 
 export async function downloadEpisode(
-  episodeName: string,
-  url: string,
+  task: DownloadEpisodeTask,
   onProgress: (p: DownloadProgress) => void,
   signal?: AbortSignal
 ): Promise<void> {
+  const { dramaName, epName, url } = task
+  const container = containerOf(url)
+
   if (!/\.m3u8(\?|#|$)/i.test(url)) {
-    // 直链（mp4 / ts 等）
+    // 直链（mp4 / ts 等）：后缀与 MIME 按真实扩展名
     const buf = await fetchBuffer(url, signal)
     onProgress({ done: 1, total: 1, bytes: buf.byteLength })
-    triggerDownload(new Blob([buf]), `${safeName(episodeName)}.mp4`)
+    triggerDownload(
+      new Blob([buf], { type: container.mime }),
+      `${safeName(`${dramaName}-${epName}`)}.${container.ext}`
+    )
     return
   }
 
@@ -213,6 +253,6 @@ export async function downloadEpisode(
   const segments = await parseMedia(mediaBody, mediaUrl, keyCache, signal)
   if (!segments.length) throw new Error('清单中没有可下载的分片')
 
-  const blob = await downloadSegments(segments, onProgress, signal)
-  triggerDownload(blob, `${safeName(episodeName)}.ts`)
+  const blob = await downloadSegments(task, segments, onProgress, signal)
+  triggerDownload(blob, `${safeName(`${dramaName}-${epName}`)}.ts`)
 }

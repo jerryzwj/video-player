@@ -1,7 +1,7 @@
 import { reactive } from 'vue'
 import { downloadEpisode, type DownloadProgress } from '../download/hls'
 
-export type DownloadStatus = 'pending' | 'running' | 'done' | 'error' | 'canceled'
+export type DownloadStatus = 'pending' | 'running' | 'paused' | 'done' | 'error' | 'canceled'
 
 export interface DownloadTask {
   id: string
@@ -17,6 +17,10 @@ export interface DownloadTask {
   startedAt: number
   error: string
   createdAt: number
+  /** 已下载分片缓冲（内存续传，不跨刷新持久化） */
+  buffers: (ArrayBuffer | null)[]
+  /** 中止原因：暂停可续传，取消即结束 */
+  abortBy?: 'pause' | 'cancel'
 }
 
 const PREFIX = 'jian_vw_dl_history'
@@ -28,7 +32,8 @@ interface HistoryRecord {
   dramaName: string
   epName: string
   lineName: string
-  status: 'done' | 'error'
+  url: string
+  status: 'done' | 'error' | 'canceled' | 'paused'
   error: string
   createdAt: number
 }
@@ -60,20 +65,21 @@ const controllers = new Map<string, AbortController>()
 let workers = 0
 let seq = 0
 
-// 启动时回填历史（只读快照，刷新后进行中的任务无法续传）
+// 启动回填历史；进行中任务恢复为暂停态（分片缓冲不跨刷新保留）
 for (const h of loadHistory()) {
   downloads.tasks.push({
     id: `hist-${h.createdAt}-${seq++}`,
     dramaName: h.dramaName,
     epName: h.epName,
     lineName: h.lineName,
-    url: '',
-    status: h.status,
+    url: h.url || '',
+    status: h.status === 'done' ? 'done' : h.status === 'error' ? 'error' : h.status === 'canceled' ? 'canceled' : 'paused',
     done: h.status === 'done' ? 1 : 0,
     total: 1,
     bytes: 0,
     speed: 0,
     startedAt: 0,
+    buffers: [],
     error: h.error,
     createdAt: h.createdAt
   })
@@ -114,6 +120,7 @@ export function enqueueDownloads(items: EnqueueItem[]): number {
       bytes: 0,
       speed: 0,
       startedAt: 0,
+      buffers: [],
       error: '',
       createdAt: Date.now()
     })
@@ -139,11 +146,9 @@ async function runWorker(): Promise<void> {
 
       const ctrl = new AbortController()
       controllers.set(task.id, ctrl)
-      const fileName = `${task.dramaName}-${task.epName}`
       try {
         await downloadEpisode(
-          fileName,
-          task.url,
+          task,
           (p: DownloadProgress) => {
             recordProgress(task, p)
           },
@@ -156,8 +161,13 @@ async function runWorker(): Promise<void> {
         task.startedAt = 0
       } catch (e) {
         if (ctrl.signal.aborted) {
-          task.status = 'canceled'
-          task.error = '已取消'
+          if (task.abortBy === 'pause') {
+            task.status = 'paused'
+            task.error = ''
+          } else {
+            task.status = 'canceled'
+            task.error = '已取消'
+          }
         } else {
           task.status = 'error'
           task.error = e instanceof Error ? e.message : '下载失败'
@@ -172,6 +182,35 @@ async function runWorker(): Promise<void> {
   }
 }
 
+/** 暂停：中止当前请求，保留已下载分片缓冲，可继续 */
+export function pauseTask(id: string): void {
+  const task = downloads.tasks.find((t) => t.id === id)
+  if (!task || task.status !== 'running') return
+  task.abortBy = 'pause'
+  controllers.get(id)?.abort()
+}
+
+/** 继续 / 重试：暂停、失败、取消后重新排队；保留内存分片缓冲 */
+export function resumeTask(id: string): void {
+  const task = downloads.tasks.find((t) => t.id === id)
+  if (!task) return
+  if (task.status !== 'paused' && task.status !== 'error' && task.status !== 'canceled') return
+  if (!task.url) {
+    task.status = 'error'
+    task.error = '链接已失效，请重新进入详情下载'
+    persistHistory()
+    return
+  }
+  task.status = 'pending'
+  if (!Array.isArray(task.buffers)) task.buffers = []
+  task.bytes = 0
+  task.speed = 0
+  task.startedAt = 0
+  task.error = ''
+  task.abortBy = undefined
+  pump()
+}
+
 /** 取消单条：排队中直接移除；下载中中止请求并标记为已取消 */
 export function cancelTask(id: string): void {
   const task = downloads.tasks.find((t) => t.id === id)
@@ -180,7 +219,10 @@ export function cancelTask(id: string): void {
     downloads.tasks = downloads.tasks.filter((t) => t.id !== id)
     return
   }
-  if (task.status === 'running') controllers.get(id)?.abort()
+  if (task.status === 'running') {
+    task.abortBy = 'cancel'
+    controllers.get(id)?.abort()
+  }
 }
 
 /** 取消全部：中止进行中，清空排队 */
@@ -190,23 +232,23 @@ export function cancelAll(): void {
 }
 
 function persistHistory(): void {
-  const recs: HistoryRecord[] = downloads.tasks
-    .filter((t) => t.status === 'done' || t.status === 'error')
-    .map((t) => ({
-      dramaName: t.dramaName,
-      epName: t.epName,
-      lineName: t.lineName,
-      status: t.status as 'done' | 'error',
-      error: t.error,
-      createdAt: t.createdAt
-    }))
+  const recs: HistoryRecord[] = downloads.tasks.map((t) => ({
+    dramaName: t.dramaName,
+    epName: t.epName,
+    lineName: t.lineName,
+    url: t.url || '',
+    // 进行中任务刷新后回填为暂停态；分片缓冲不跨刷新持久化
+    status: t.status === 'done' || t.status === 'error' || t.status === 'canceled' ? t.status : 'paused',
+    error: t.error,
+    createdAt: t.createdAt
+  }))
   saveHistory(recs)
 }
 
-/** 清除已结束（完成 / 失败 / 取消）任务，保留进行中 */
+/** 清除已结束（完成 / 失败 / 取消）任务，保留进行中与暂停 */
 export function clearFinished(): void {
   downloads.tasks = downloads.tasks.filter(
-    (t) => t.status === 'pending' || t.status === 'running'
+    (t) => t.status === 'pending' || t.status === 'running' || t.status === 'paused'
   )
   persistHistory()
 }
@@ -214,7 +256,7 @@ export function clearFinished(): void {
 /** 清除下载历史快照，保留进行中的任务 */
 export function clearHistory(): void {
   downloads.tasks = downloads.tasks.filter(
-    (t) => t.status === 'pending' || t.status === 'running'
+    (t) => t.status === 'pending' || t.status === 'running' || t.status === 'paused'
   )
   localStorage.removeItem(PREFIX)
 }

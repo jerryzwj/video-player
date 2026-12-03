@@ -32,13 +32,14 @@ function loadHistory() {
 
 function persistHistory() {
   const recs = DL.tasks
-    .filter((t) => t.status === 'done' || t.status === 'error' || t.status === 'canceled')
+    .filter((t) => !t.tombstone)
     .map((t) => ({
       dramaName: t.dramaName,
       epName: t.epName,
       lineName: t.lineName,
       url: t.url || '',
-      status: t.status,
+      // 进行中任务刷新后回填为暂停态；分片缓冲不跨刷新持久化，继续时重下未存部分
+      status: t.status === 'running' || t.status === 'pending' || t.status === 'paused' ? 'paused' : t.status,
       error: t.error,
       createdAt: t.createdAt
     }))
@@ -49,7 +50,7 @@ function persistHistory() {
   }
 }
 
-// 启动回填历史快照（只读，进行中任务刷新后无法续传）
+// 启动回填历史快照；进行中任务恢复为暂停态（缓冲不跨刷新保留）
 for (const h of loadHistory()) {
   DL.tasks.push({
     id: `hist-${h.createdAt}-${DL.seq++}`,
@@ -57,12 +58,13 @@ for (const h of loadHistory()) {
     epName: h.epName,
     lineName: h.lineName,
     url: h.url || '',
-    status: h.status,
+    status: h.status === 'done' ? 'done' : h.status === 'error' ? 'error' : h.status === 'canceled' ? 'canceled' : 'paused',
     done: h.status === 'done' ? 1 : 0,
     total: 1,
     bytes: 0,
     speed: 0,
     startedAt: 0,
+    buffers: [],
     error: h.error || '',
     createdAt: h.createdAt
   })
@@ -83,6 +85,24 @@ function scheduleProgressNotify() {
 }
 
 // ---------- 清单解析 / 分片下载 ----------
+/** 按真实流类型判定保存后缀与 MIME：HLS/未知清单默认 TS；直链按扩展名识别 */
+function containerOf(url) {
+  const path = String(url || '').split(/[?#]/)[0].toLowerCase()
+  if (/\.(mp4|m4v|mov|f4v)$/.test(path)) return { ext: 'mp4', mime: 'video/mp4' }
+  if (/\.(ts|m2t|m2ts)$/.test(path)) return { ext: 'ts', mime: 'video/mp2t' }
+  if (/\.mkv$/.test(path)) return { ext: 'mkv', mime: 'video/x-matroska' }
+  if (/\.flv$/.test(path)) return { ext: 'flv', mime: 'video/x-flv' }
+  return { ext: 'ts', mime: 'video/mp2t' }
+}
+
+/** 加密解密依赖 WebCrypto；非安全上下文（非 HTTPS / 非 127.0.0.1）下 subtle 不可用，给出明确提示 */
+function requireSubtle() {
+  if (typeof crypto === 'undefined' || !crypto.subtle) {
+    throw new Error('当前环境不支持加密解密，请用 HTTPS 或本地 127.0.0.1 访问')
+  }
+  return crypto.subtle
+}
+
 function proxyUrl(raw) {
   return '/proxy?src=' + encodeURIComponent(raw)
 }
@@ -203,21 +223,26 @@ async function pickVariant(body, base) {
   return bestUri || base
 }
 
-async function downloadSegments(segments, onProgress, signal) {
-  const buffers = new Array(segments.length)
-  let done = 0
+async function downloadSegments(task, segments, onProgress, signal) {
+  // 续传：清单分片数与已存缓冲一致时复用，跳过已完成分片；不一致（清单变动）则整批重下
+  const reused = Array.isArray(task.buffers) && task.buffers.length === segments.length
+  const buffers = reused ? task.buffers : new Array(segments.length).fill(null)
+  task.buffers = buffers
+  let done = buffers.filter(Boolean).length
   let cursor = 0
-  let bytesLoaded = 0
+  let bytesLoaded = buffers.reduce((s, b) => s + (b ? b.byteLength : 0), 0)
 
   async function worker() {
     while (cursor < segments.length) {
       const idx = cursor++
+      if (buffers[idx]) continue
       const seg = segments[idx]
       try {
         const data = await fetchBufferRetry(seg.url, signal)
         let out = data
         if (seg.key) {
-          out = await crypto.subtle.decrypt({ name: 'AES-CBC', iv: seg.iv }, seg.key, data)
+          const subtle = requireSubtle()
+          out = await subtle.decrypt({ name: 'AES-CBC', iv: seg.iv }, seg.key, data)
         }
         buffers[idx] = out
         bytesLoaded += out.byteLength
@@ -230,7 +255,9 @@ async function downloadSegments(segments, onProgress, signal) {
   }
 
   await Promise.all(Array.from({ length: SEG_CONCURRENCY }, worker))
-  return new Blob(buffers, { type: 'video/mp4' })
+  task.buffers = buffers
+  const container = containerOf(task.url)
+  return new Blob(buffers.filter(Boolean), { type: container.mime })
 }
 
 function triggerDownload(blob, filename) {
@@ -248,12 +275,15 @@ function safeName(name) {
   return String(name || 'episode').replace(/[\\/:*?"<>|]/g, '_').slice(0, 80) || 'episode'
 }
 
-/** 下载单集：m3u8 解析分片合并；直链直接保存。合并文件统一 .mp4 后缀。 */
-async function downloadEpisode(dramaName, epName, url, onProgress, signal) {
+/** 下载单集：m3u8 解析分片合并；直链直接保存。后缀/MIME 按真实流类型判定。 */
+async function downloadEpisode(task, onProgress, signal) {
+  const { dramaName, epName, url } = task
+  const container = containerOf(url)
+
   if (!/\.m3u8(\?|#|$)/i.test(url)) {
     const buf = await fetchBuffer(url, signal)
     onProgress({ done: 1, total: 1, bytes: buf.byteLength })
-    triggerDownload(new Blob([buf], { type: 'video/mp4' }), `${safeName(dramaName + '-' + epName)}.mp4`)
+    triggerDownload(new Blob([buf], { type: container.mime }), `${safeName(dramaName + '-' + epName)}.${container.ext}`)
     return
   }
 
@@ -269,8 +299,8 @@ async function downloadEpisode(dramaName, epName, url, onProgress, signal) {
   const segments = parseMedia(mediaBody, mediaUrl, keyCache, signal)
   if (!segments.length) throw new Error('清单中没有可下载的分片')
 
-  const blob = await downloadSegments(segments, onProgress, signal)
-  triggerDownload(blob, `${safeName(dramaName + '-' + epName)}.mp4`)
+  const blob = await downloadSegments(task, segments, onProgress, signal)
+  triggerDownload(blob, `${safeName(dramaName + '-' + epName)}.ts`)
 }
 
 async function preloadKeys(body, base, keyCache, signal) {
@@ -284,7 +314,7 @@ async function preloadKeys(body, base, keyCache, signal) {
     const keyUrl = resolveRef(base, uri)
     if (keyCache.has(keyUrl)) continue
     const keyBuf = await fetchBuffer(keyUrl, signal)
-    const key = await crypto.subtle.importKey('raw', keyBuf, { name: 'AES-CBC' }, false, ['decrypt'])
+    const key = await requireSubtle().importKey('raw', keyBuf, { name: 'AES-CBC' }, false, ['decrypt'])
     keyCache.set(keyUrl, key)
   }
 }
@@ -313,6 +343,7 @@ function enqueue(items) {
       bytes: 0,
       speed: 0,
       startedAt: 0,
+      buffers: [],
       error: '',
       createdAt: Date.now()
     })
@@ -342,9 +373,7 @@ async function runWorker() {
       DL.controllers.set(task.id, ctrl)
       try {
         await downloadEpisode(
-          task.dramaName,
-          task.epName,
-          task.url,
+          task,
           (p) => {
             recordProgress(task, p)
             scheduleProgressNotify()
@@ -402,8 +431,7 @@ function resumeTask(id) {
     return
   }
   task.status = 'pending'
-  task.done = 0
-  task.total = 0
+  if (!Array.isArray(task.buffers)) task.buffers = []
   task.bytes = 0
   task.speed = 0
   task.startedAt = 0
@@ -444,7 +472,9 @@ function cancelAll() {
 }
 
 function clearFinished() {
-  DL.tasks = DL.tasks.filter((t) => t.status === 'pending' || t.status === 'running')
+  DL.tasks = DL.tasks.filter(
+    (t) => t.status === 'pending' || t.status === 'running' || t.status === 'paused'
+  )
   persistHistory()
   notify()
 }

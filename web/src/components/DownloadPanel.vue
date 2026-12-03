@@ -6,6 +6,8 @@ import {
   activeCount,
   clearFinished,
   cancelTask,
+  pauseTask,
+  resumeTask,
   cancelAll,
   progressOf,
   formatSpeed,
@@ -16,7 +18,7 @@ import {
 const tasks = computed(() => downloads.tasks)
 
 const hasFinished = computed(() =>
-  tasks.value.some((t) => t.status === 'done' || t.status === 'error')
+  tasks.value.some((t) => t.status === 'done' || t.status === 'error' || t.status === 'canceled')
 )
 
 function close() {
@@ -29,6 +31,8 @@ function statusText(s: DownloadStatus): string {
       return '排队中'
     case 'running':
       return '下载中'
+    case 'paused':
+      return '已暂停'
     case 'done':
       return '已完成'
     case 'error':
@@ -76,7 +80,7 @@ function statusText(s: DownloadStatus): string {
                 </div>
               </div>
               <div class="dl-item-right">
-                <template v-if="t.status === 'running'">
+                <template v-if="t.status === 'running' || t.status === 'paused'">
                   <div class="dl-bar">
                     <div class="dl-bar-fill" :style="{ width: progressOf(t) + '%' }"></div>
                   </div>
@@ -87,11 +91,25 @@ function statusText(s: DownloadStatus): string {
                 <span v-else-if="t.status === 'canceled'" class="dl-tag canceled">已取消</span>
                 <span v-else class="dl-tag error">失败</span>
                 <button
-                  v-if="t.status === 'pending' || t.status === 'running'"
+                  v-if="t.status === 'running'"
+                  class="dl-btn"
+                  @click="pauseTask(t.id)"
+                >
+                  暂停
+                </button>
+                <button
+                  v-if="t.status === 'paused' || t.status === 'error' || t.status === 'canceled'"
+                  class="dl-btn"
+                  @click="resumeTask(t.id)"
+                >
+                  {{ t.status === 'paused' ? '继续' : '重试' }}
+                </button>
+                <button
+                  v-if="t.status !== 'done'"
                   class="dl-cancel"
                   @click="cancelTask(t.id)"
                 >
-                  取消
+                  {{ t.status === 'pending' ? '取消' : '删除' }}
                 </button>
               </div>
             </div>
@@ -313,6 +331,15 @@ function statusText(s: DownloadStatus): string {
 .dl-cancel:hover {
   color: var(--danger);
   border-color: var(--danger);
+}
+
+.dl-btn {
+  border: 1px solid var(--accent);
+  background: var(--accent-bg);
+  color: var(--accent);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  padding: 3px 10px;
 }
 
 .dl-item-error {

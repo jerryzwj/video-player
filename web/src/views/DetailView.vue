@@ -15,7 +15,8 @@ import {
   enqueueDownloads,
   downloads,
   progressOf,
-  downloadPanel
+  downloadPanel,
+  resumeTask
 } from '../store/downloads'
 
 const route = useRoute()
@@ -149,6 +150,11 @@ function onDownload() {
   const ep = currentEpisode.value
   const line = lines.value[activeLine.value]
   if (!ep || !line) return
+  const existing = curTask.value
+  if (existing && existing.status === 'paused') {
+    resumeTask(existing.id)
+    return
+  }
   enqueueDownloads([
     { dramaName: initName, epName: ep.name, lineName: line.name, url: ep.url }
   ])
@@ -176,12 +182,15 @@ function downloadBtnText(): string {
       return `下载中 ${progressOf(t)}%`
     case 'pending':
       return '排队中'
+    case 'paused':
+      return '已暂停'
     case 'done':
       return '已下载'
     case 'error':
     case 'canceled':
       return '重试下载'
   }
+  return '下载本集'
 }
 
 function downloadBusy(): boolean {
