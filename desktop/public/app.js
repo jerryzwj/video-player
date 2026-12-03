@@ -273,11 +273,13 @@ async function renderHome() {
     }
 
     // 分类随源走：只有选中具体源时才拉取并展示它自己的分类；全部源下 type_id 跨源不通用，不展示分类条
-    const cats = state.sourceId
-      ? await api('/api/categories?sourceId=' + encodeURIComponent(state.sourceId))
-      : { items: [] }
-
-    const filters = await api('/api/filters')
+    // 筛选维度与分类并行拉取，避免串行等待叠加
+    const [filters, cats] = await Promise.all([
+      api('/api/filters'),
+      state.sourceId
+        ? api('/api/categories?sourceId=' + encodeURIComponent(state.sourceId))
+        : Promise.resolve({ items: [] })
+    ])
 
     // 已选地区 / 年份若已不在库内，回退到全部
     if (state.area && !filters.areas.includes(state.area)) state.area = ''

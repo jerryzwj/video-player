@@ -115,7 +115,7 @@ export function registerRoutes(app: express.Express): void {
 
       const origin = new URL(src).origin
       const ctrl = new AbortController()
-      const timer = setTimeout(() => ctrl.abort(), 10_000)
+      const timer = setTimeout(() => ctrl.abort(), 6_000)
       let upstream: Awaited<ReturnType<typeof fetch>>
       try {
         upstream = await fetch(src, {
@@ -130,19 +130,34 @@ export function registerRoutes(app: express.Express): void {
       }
       clearTimeout(timer)
 
-      if (!upstream.ok) {
+      if (!upstream.ok || !upstream.body) {
         res.status(upstream.status).end()
         return
       }
       const ct = upstream.headers.get('content-type') || 'image/jpeg'
-      const buf = Buffer.from(await upstream.arrayBuffer())
-      if (buf.length && buf.length <= MAX_COVER_BYTES) {
-        writeFileSync(file, buf)
-        writeFileSync(meta, ct)
-      }
+
+      // 流式边下边传：前端渐进显示，不必等整张大图读完；同时收集分片用于落盘缓存
       res.setHeader('content-type', ct)
       res.setHeader('Cache-Control', 'private, max-age=86400')
-      res.send(buf)
+      const reader = upstream.body.getReader()
+      const chunks: Buffer[] = []
+      let size = 0
+      let exceeded = false
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) break
+        const chunk = Buffer.from(value)
+        size += chunk.length
+        if (size <= MAX_COVER_BYTES) chunks.push(chunk)
+        else exceeded = true
+        res.write(chunk)
+      }
+      res.end()
+
+      if (!exceeded && size) {
+        writeFileSync(file, Buffer.concat(chunks))
+        writeFileSync(meta, ct)
+      }
     })
   )
 
