@@ -94,6 +94,27 @@ async function fetchBuffer(url, signal) {
   return resp.arrayBuffer()
 }
 
+const SEG_RETRY = 2
+
+/** 分片下载：4xx（含 404）直接失败；5xx/429/网络错误退避重试 */
+async function fetchBufferRetry(url, signal) {
+  let lastErr
+  for (let attempt = 0; attempt <= SEG_RETRY; attempt++) {
+    try {
+      const resp = await fetch(proxyUrl(url), { signal })
+      if (resp.ok) return resp.arrayBuffer()
+      lastErr = new Error(`HTTP ${resp.status}`)
+      const retryable = resp.status >= 500 || resp.status === 429
+      if (!retryable || attempt === SEG_RETRY) break
+    } catch (e) {
+      lastErr = e instanceof Error ? e : new Error(String(e))
+      if (attempt === SEG_RETRY) break
+    }
+    await new Promise((r) => setTimeout(r, 300 * (attempt + 1)))
+  }
+  throw lastErr
+}
+
 function hexToBytes(hex) {
   const clean = hex.replace(/^0x/i, '')
   const out = new Uint8Array(clean.length / 2)
@@ -177,12 +198,16 @@ async function downloadSegments(segments, onProgress, signal) {
     while (cursor < segments.length) {
       const idx = cursor++
       const seg = segments[idx]
-      const data = await fetchBuffer(seg.url, signal)
-      if (seg.key) {
-        const plain = await crypto.subtle.decrypt({ name: 'AES-CBC', iv: seg.iv }, seg.key, data)
-        buffers[idx] = plain
-      } else {
-        buffers[idx] = data
+      try {
+        const data = await fetchBufferRetry(seg.url, signal)
+        if (seg.key) {
+          const plain = await crypto.subtle.decrypt({ name: 'AES-CBC', iv: seg.iv }, seg.key, data)
+          buffers[idx] = plain
+        } else {
+          buffers[idx] = data
+        }
+      } catch (e) {
+        throw new Error(`分片 ${idx + 1}/${segments.length}: ${e instanceof Error ? e.message : e}`)
       }
       done++
       onProgress({ done, total: segments.length })
