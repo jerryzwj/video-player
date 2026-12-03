@@ -1,0 +1,478 @@
+/* 简·影视库 下载队列：浏览器侧解析 m3u8 → 分片有限并发下载 → AES-128 解密 → 按序拼接为单文件落盘。
+   队列与历史存 localStorage；进行中任务刷新后不续传（Web 已知限制）。 */
+'use strict'
+
+const DL_KEY = 'jian_vd_dl_history'
+const MAX_HISTORY = 100
+/** 同时下载的集数 */
+const MAX_TASKS = 2
+/** 单集分片并发数 */
+const SEG_CONCURRENCY = 5
+
+const DL = {
+  tasks: [],
+  controllers: new Map(),
+  listeners: [],
+  workers: 0,
+  seq: 0,
+  panelOpen: false,
+  panelEl: null
+}
+
+// ---------- 持久化 ----------
+function loadHistory() {
+  try {
+    const raw = localStorage.getItem(DL_KEY)
+    return raw ? JSON.parse(raw) : []
+  } catch {
+    return []
+  }
+}
+
+function persistHistory() {
+  const recs = DL.tasks
+    .filter((t) => t.status === 'done' || t.status === 'error' || t.status === 'canceled')
+    .map((t) => ({
+      dramaName: t.dramaName,
+      epName: t.epName,
+      lineName: t.lineName,
+      status: t.status,
+      error: t.error,
+      createdAt: t.createdAt
+    }))
+  try {
+    localStorage.setItem(DL_KEY, JSON.stringify(recs.slice(0, MAX_HISTORY)))
+  } catch {
+    // 存储满或被禁用：不阻断下载
+  }
+}
+
+// 启动回填历史快照（只读，进行中任务刷新后无法续传）
+for (const h of loadHistory()) {
+  DL.tasks.push({
+    id: `hist-${h.createdAt}-${DL.seq++}`,
+    dramaName: h.dramaName,
+    epName: h.epName,
+    lineName: h.lineName,
+    url: '',
+    status: h.status,
+    done: h.status === 'done' ? 1 : 0,
+    total: 1,
+    error: h.error || '',
+    createdAt: h.createdAt
+  })
+}
+
+function notify() {
+  for (const fn of DL.listeners) fn()
+}
+
+// ---------- 清单解析 / 分片下载 ----------
+function proxyUrl(raw) {
+  return '/proxy?src=' + encodeURIComponent(raw)
+}
+
+function resolveRef(base, ref) {
+  if (/^https?:\/\//i.test(ref)) return ref
+  try {
+    return new URL(ref, base).toString()
+  } catch {
+    return ref
+  }
+}
+
+async function fetchText(url, signal) {
+  const resp = await fetch(proxyUrl(url), { signal })
+  if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
+  return resp.text()
+}
+
+async function fetchBuffer(url, signal) {
+  const resp = await fetch(proxyUrl(url), { signal })
+  if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
+  return resp.arrayBuffer()
+}
+
+function hexToBytes(hex) {
+  const clean = hex.replace(/^0x/i, '')
+  const out = new Uint8Array(clean.length / 2)
+  for (let i = 0; i < out.length; i++) {
+    out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16)
+  }
+  return out
+}
+
+function seqToIv(seq) {
+  const iv = new Uint8Array(16)
+  new DataView(iv.buffer).setUint32(12, seq)
+  return iv
+}
+
+function parseMedia(body, base, keyCache, signal) {
+  const lines = body.split(/\r?\n/)
+  const segments = []
+  let currentKey
+  let currentIv
+
+  for (const raw of lines) {
+    const line = raw.trim()
+    if (!line) continue
+
+    if (line.startsWith('#EXT-X-KEY')) {
+      const method = /METHOD=([^,]+)/.exec(line)?.[1]
+      if (method === 'NONE') {
+        currentKey = undefined
+        currentIv = undefined
+        continue
+      }
+      const uri = /URI="([^"]+)"/.exec(line)?.[1]
+      if (!uri) continue
+      const keyUrl = resolveRef(base, uri)
+      let key = keyCache.get(keyUrl)
+      if (!key) {
+        // 密钥异步在 parseMedia 外预取，这里占位
+        throw new Error('missing key')
+      }
+      currentKey = key
+      const ivHex = /IV=0x([0-9a-fA-F]+)/.exec(line)?.[1]
+      currentIv = ivHex ? hexToBytes(ivHex) : undefined
+      continue
+    }
+
+    if (line.startsWith('#')) continue
+
+    segments.push({ url: resolveRef(base, line), key: currentKey, iv: currentIv ?? seqToIv(segments.length) })
+  }
+  return segments
+}
+
+async function pickVariant(body, base) {
+  const lines = body.split(/\r?\n/)
+  let bestBandwidth = -1
+  let bestUri = ''
+  let pendingBandwidth = -1
+  for (const raw of lines) {
+    const line = raw.trim()
+    if (line.startsWith('#EXT-X-STREAM-INF')) {
+      pendingBandwidth = Number(/BANDWIDTH=(\d+)/.exec(line)?.[1] ?? 0)
+    } else if (line && !line.startsWith('#')) {
+      const uri = resolveRef(base, line)
+      if (pendingBandwidth > bestBandwidth) {
+        bestBandwidth = pendingBandwidth
+        bestUri = uri
+      }
+      pendingBandwidth = -1
+    }
+  }
+  return bestUri || base
+}
+
+async function downloadSegments(segments, onProgress, signal) {
+  const buffers = new Array(segments.length)
+  let done = 0
+  let cursor = 0
+
+  async function worker() {
+    while (cursor < segments.length) {
+      const idx = cursor++
+      const seg = segments[idx]
+      const data = await fetchBuffer(seg.url, signal)
+      if (seg.key) {
+        const plain = await crypto.subtle.decrypt({ name: 'AES-CBC', iv: seg.iv }, seg.key, data)
+        buffers[idx] = plain
+      } else {
+        buffers[idx] = data
+      }
+      done++
+      onProgress({ done, total: segments.length })
+    }
+  }
+
+  await Promise.all(Array.from({ length: SEG_CONCURRENCY }, worker))
+  return new Blob(buffers, { type: 'video/mp4' })
+}
+
+function triggerDownload(blob, filename) {
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 4000)
+}
+
+function safeName(name) {
+  return String(name || 'episode').replace(/[\\/:*?"<>|]/g, '_').slice(0, 80) || 'episode'
+}
+
+/** 下载单集：m3u8 解析分片合并；直链直接保存。合并文件统一 .mp4 后缀。 */
+async function downloadEpisode(dramaName, epName, url, onProgress, signal) {
+  if (!/\.m3u8(\?|#|$)/i.test(url)) {
+    const buf = await fetchBuffer(url, signal)
+    onProgress({ done: 1, total: 1 })
+    triggerDownload(new Blob([buf], { type: 'video/mp4' }), `${safeName(dramaName + '-' + epName)}.mp4`)
+    return
+  }
+
+  const body = await fetchText(url, signal)
+  const keyCache = new Map()
+
+  let mediaUrl = url
+  if (body.includes('#EXT-X-STREAM-INF')) mediaUrl = await pickVariant(body, url)
+  const mediaBody = mediaUrl === url ? body : await fetchText(mediaUrl, signal)
+
+  // 先预取清单内出现的密钥，再解析分片
+  await preloadKeys(mediaBody, mediaUrl, keyCache, signal)
+  const segments = parseMedia(mediaBody, mediaUrl, keyCache, signal)
+  if (!segments.length) throw new Error('清单中没有可下载的分片')
+
+  const blob = await downloadSegments(segments, onProgress, signal)
+  triggerDownload(blob, `${safeName(dramaName + '-' + epName)}.mp4`)
+}
+
+async function preloadKeys(body, base, keyCache, signal) {
+  for (const raw of body.split(/\r?\n/)) {
+    const line = raw.trim()
+    if (!line.startsWith('#EXT-X-KEY')) continue
+    const method = /METHOD=([^,]+)/.exec(line)?.[1]
+    if (method === 'NONE') continue
+    const uri = /URI="([^"]+)"/.exec(line)?.[1]
+    if (!uri) continue
+    const keyUrl = resolveRef(base, uri)
+    if (keyCache.has(keyUrl)) continue
+    const keyBuf = await fetchBuffer(keyUrl, signal)
+    const key = await crypto.subtle.importKey('raw', keyBuf, { name: 'AES-CBC' }, false, ['decrypt'])
+    keyCache.set(keyUrl, key)
+  }
+}
+
+// ---------- 队列调度 ----------
+function enqueue(items) {
+  let added = 0
+  for (const it of items) {
+    if (!it.url) continue
+    const key = `${it.dramaName}||${it.epName}`
+    const idx = DL.tasks.findIndex((t) => `${t.dramaName}||${t.epName}` === key)
+    if (idx >= 0) {
+      const old = DL.tasks[idx]
+      if (old.status !== 'error' && old.status !== 'canceled') continue
+      DL.tasks.splice(idx, 1)
+    }
+    DL.tasks.unshift({
+      id: `${Date.now()}-${DL.seq++}`,
+      dramaName: it.dramaName,
+      epName: it.epName,
+      lineName: it.lineName,
+      url: it.url,
+      status: 'pending',
+      done: 0,
+      total: 0,
+      error: '',
+      createdAt: Date.now()
+    })
+    added++
+  }
+  pump()
+  notify()
+  return added
+}
+
+function pump() {
+  while (DL.workers < MAX_TASKS && DL.tasks.some((t) => t.status === 'pending')) {
+    DL.workers++
+    void runWorker()
+  }
+}
+
+async function runWorker() {
+  try {
+    for (;;) {
+      const task = DL.tasks.find((t) => t.status === 'pending')
+      if (!task) break
+      task.status = 'running'
+      notify()
+
+      const ctrl = new AbortController()
+      DL.controllers.set(task.id, ctrl)
+      try {
+        await downloadEpisode(
+          task.dramaName,
+          task.epName,
+          task.url,
+          (p) => {
+            task.done = p.done
+            task.total = p.total
+            notify()
+          },
+          ctrl.signal
+        )
+        task.status = 'done'
+        if (!task.total) task.total = 1
+        task.done = task.total
+      } catch (e) {
+        if (ctrl.signal.aborted) {
+          task.status = 'canceled'
+          task.error = '已取消'
+        } else {
+          task.status = 'error'
+          task.error = e instanceof Error ? e.message : '下载失败'
+        }
+      } finally {
+        DL.controllers.delete(task.id)
+      }
+      persistHistory()
+      notify()
+    }
+  } finally {
+    DL.workers--
+  }
+}
+
+function cancelTask(id) {
+  const task = DL.tasks.find((t) => t.id === id)
+  if (!task) return
+  if (task.status === 'pending') {
+    DL.tasks = DL.tasks.filter((t) => t.id !== id)
+  } else if (task.status === 'running') {
+    DL.controllers.get(id)?.abort()
+  }
+  persistHistory()
+  notify()
+}
+
+function cancelAll() {
+  DL.controllers.forEach((c) => c.abort())
+  DL.tasks = DL.tasks.filter((t) => t.status !== 'pending')
+  persistHistory()
+  notify()
+}
+
+function clearFinished() {
+  DL.tasks = DL.tasks.filter((t) => t.status === 'pending' || t.status === 'running')
+  persistHistory()
+  notify()
+}
+
+// ---------- 查询辅助 ----------
+function progressOf(t) {
+  if (t.total <= 0) return 0
+  return Math.min(100, Math.round((t.done / t.total) * 100))
+}
+
+function activeCount() {
+  return DL.tasks.filter((t) => t.status === 'pending' || t.status === 'running').length
+}
+
+function findTask(dramaName, epName) {
+  return DL.tasks.find((t) => t.dramaName === dramaName && t.epName === epName)
+}
+
+// ---------- 下载面板 ----------
+const STATUS_TEXT = {
+  pending: '排队中',
+  running: '下载中',
+  done: '已完成',
+  error: '失败',
+  canceled: '已取消'
+}
+
+function panelHtml() {
+  const tasks = DL.tasks
+  const hasFinished = tasks.some((t) => t.status === 'done' || t.status === 'error' || t.status === 'canceled')
+  const active = activeCount()
+  const items = tasks
+    .map((t) => {
+      const right =
+        t.status === 'running'
+          ? `<div class="dl-bar"><div class="dl-bar-fill" style="width:${progressOf(t)}%"></div></div>
+             <span class="dl-pct">${progressOf(t)}%</span>`
+          : `<span class="dl-tag ${t.status}">${STATUS_TEXT[t.status]}</span>`
+      const cancel =
+        t.status === 'pending' || t.status === 'running'
+          ? `<button class="dl-cancel" data-dl-cancel="${t.id}">取消</button>`
+          : ''
+      return `<div class="dl-item ${t.status}">
+        <div class="dl-item-row">
+          <div class="dl-item-main">
+            <div class="dl-item-name">${escapeHtml(t.dramaName)} · ${escapeHtml(t.epName)}</div>
+            <div class="dl-item-sub">${t.lineName ? `<span class="dl-line">${escapeHtml(t.lineName)}</span>` : ''}<span class="dl-status">${STATUS_TEXT[t.status]}</span></div>
+          </div>
+          <div class="dl-item-right">${right}${cancel}</div>
+        </div>
+        ${t.error ? `<div class="dl-item-error">${escapeHtml(t.error)}</div>` : ''}
+      </div>`
+    })
+    .join('')
+
+  return `
+    <div class="dl-overlay" id="dlOverlay">
+      <aside class="dl-panel">
+        <header class="dl-head">
+          <div class="dl-head-title">下载</div>
+          <div class="dl-head-actions">
+            ${active ? '<button class="btn btn-ghost" id="dlCancelAll">全部取消</button>' : ''}
+            ${hasFinished ? '<button class="btn btn-ghost" id="dlClearFinished">清除已完成</button>' : ''}
+            <button class="dl-close" id="dlClose" aria-label="关闭">×</button>
+          </div>
+        </header>
+        <div class="dl-list">${tasks.length ? items : '<div class="empty">暂无下载任务</div>'}</div>
+      </aside>
+    </div>`
+}
+
+function escapeHtml(s) {
+  return String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+function renderPanel() {
+  if (!DL.panelEl) return
+  DL.panelEl.innerHTML = DL.panelOpen ? panelHtml() : ''
+  const overlay = document.getElementById('dlOverlay')
+  if (overlay) {
+    overlay.onclick = (e) => {
+      if (e.target === overlay) togglePanel(false)
+    }
+  }
+  const close = document.getElementById('dlClose')
+  if (close) close.onclick = () => togglePanel(false)
+  const cancelAll = document.getElementById('dlCancelAll')
+  if (cancelAll) cancelAll.onclick = () => cancelAll()
+  const clearFinished = document.getElementById('dlClearFinished')
+  if (clearFinished) clearFinished.onclick = () => clearFinished()
+  DL.panelEl.querySelectorAll('[data-dl-cancel]').forEach((btn) => {
+    btn.onclick = () => cancelTask(btn.dataset.dlCancel)
+  })
+  refreshBadge()
+}
+
+function refreshBadge() {
+  const badge = document.getElementById('dlBadge')
+  const entry = document.getElementById('dlEntry')
+  const active = activeCount()
+  if (badge) {
+    badge.hidden = !active
+    badge.textContent = active
+  }
+  if (entry) entry.classList.toggle('has-active', active > 0)
+}
+
+function togglePanel(open) {
+  DL.panelOpen = typeof open === 'boolean' ? open : !DL.panelOpen
+  renderPanel()
+}
+
+function initPanel() {
+  DL.panelEl = document.createElement('div')
+  document.body.appendChild(DL.panelEl)
+  DL.listeners.push(renderPanel)
+  renderPanel()
+}
+
+document.addEventListener('DOMContentLoaded', initPanel)

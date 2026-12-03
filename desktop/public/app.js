@@ -444,6 +444,8 @@ async function renderDetail(id) {
         <div class="action-bar">
           <div class="line-tabs" id="lineTabs"></div>
           <div class="actions">
+            <button class="btn" id="dlPageBtn" type="button">⬇ 本页选集</button>
+            <button class="btn btn-primary" id="dlEpBtn" type="button">⬇ 下载本集</button>
             <button class="btn ${fav ? 'btn-primary' : ''}" id="favBtn">${fav ? '♥ 已收藏' : '♡ 收藏'}</button>
           </div>
         </div>
@@ -509,6 +511,8 @@ function renderEpGrid() {
   const next = document.getElementById('epNext')
   if (prev) prev.disabled = state.epPage <= 0
   if (next) next.disabled = state.epPage >= totalPages() - 1
+  const dlPageBtn = document.getElementById('dlPageBtn')
+  if (dlPageBtn) dlPageBtn.textContent = `⬇ 本页 ${pageEps.length} 集`
 }
 
 function playEpisode(lineIdx, epIdx) {
@@ -563,6 +567,59 @@ function playEpisode(lineIdx, epIdx) {
 
   renderLineTabs()
   renderEpGrid()
+  refreshDlBtn()
+}
+
+// ---------- 下载接入 ----------
+function currentEp() {
+  const line = state.detail?.lines[state.activeLine]
+  const ep = line?.episodes[state.activeEp]
+  return line && ep ? { line, ep } : null
+}
+
+function refreshDlBtn() {
+  const v = state.detail?.video
+  const cur = currentEp()
+  const btn = document.getElementById('dlEpBtn')
+  if (!btn || !v || !cur) return
+  const t = DL.findTask(v.name, cur.ep.name)
+  if (!t) {
+    btn.textContent = '⬇ 下载本集'
+    btn.disabled = false
+  } else if (t.status === 'running') {
+    btn.textContent = `下载中 ${DL.progressOf(t)}%`
+    btn.disabled = true
+  } else if (t.status === 'pending') {
+    btn.textContent = '排队中'
+    btn.disabled = true
+  } else if (t.status === 'done') {
+    btn.textContent = '✓ 已下载'
+    btn.disabled = false
+  } else {
+    btn.textContent = '重试下载'
+    btn.disabled = false
+  }
+}
+
+function enqueueCurrentEp() {
+  const v = state.detail?.video
+  const cur = currentEp()
+  if (!v || !cur) return
+  DL.enqueue([{ dramaName: v.name, epName: cur.ep.name, lineName: cur.line.name, url: cur.ep.url }])
+  DL.togglePanel(true)
+}
+
+function enqueuePage() {
+  const v = state.detail?.video
+  const line = state.detail?.lines[state.activeLine]
+  if (!v || !line) return
+  const start = state.epPage * EP_SIZE
+  const pageEps = line.episodes.slice(start, start + EP_SIZE)
+  const added = DL.enqueue(
+    pageEps.map((ep) => ({ dramaName: v.name, epName: ep.name, lineName: line.name, url: ep.url }))
+  )
+  DL.togglePanel(true)
+  toast(added ? `已加入 ${added} 集下载` : '本页已在下载队列')
 }
 
 function bindDetailEvents() {
@@ -581,6 +638,11 @@ function bindDetailEvents() {
       favBtn.textContent = fav ? '♥ 已收藏' : '♡ 收藏'
     }
   }
+
+  const dlEpBtn = document.getElementById('dlEpBtn')
+  if (dlEpBtn) dlEpBtn.onclick = enqueueCurrentEp
+  const dlPageBtn = document.getElementById('dlPageBtn')
+  if (dlPageBtn) dlPageBtn.onclick = enqueuePage
 
   const lineTabs = document.getElementById('lineTabs')
   if (lineTabs) {
@@ -1013,6 +1075,14 @@ async function renderSettings() {
 }
 
 // ---------- 全局事件 ----------
+const dlEntry = document.getElementById('dlEntry')
+if (dlEntry) dlEntry.onclick = () => DL.togglePanel()
+
+// 下载进度 / 状态变化时刷新详情页按钮文案
+DL.listeners.push(() => {
+  if (state.detail) refreshDlBtn()
+})
+
 document.getElementById('searchForm').onsubmit = (e) => {
   e.preventDefault()
   const wd = document.getElementById('searchInput').value.trim()
