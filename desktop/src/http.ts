@@ -127,6 +127,7 @@ export function registerRoutes(app: express.Express): void {
       const limit = Number.isFinite(Number(maxPages)) ? Number(maxPages) : DEFAULT_MAX_PAGES
       const dayRange = Number.isFinite(Number(days)) ? Number(days) : 0
       const result = await collectSource(source, { maxPages: limit, days: dayRange })
+      repo.checkpoint('TRUNCATE')
       res.json({ result, stats: repo.stats() })
     })
   )

@@ -3,6 +3,30 @@ import { normalize, type Line } from './parse.js'
 import { DB_PATH } from './config.js'
 import { existsSync, statSync } from 'node:fs'
 
+/** 包裹单事务：任一语句失败整体回滚，避免崩溃留残行 */
+function withTx<T>(fn: () => T): T {
+  db.exec('BEGIN')
+  try {
+    const r = fn()
+    db.exec('COMMIT')
+    return r
+  } catch (e) {
+    db.exec('ROLLBACK')
+    throw e
+  }
+}
+
+/** WAL 回收：PASSIVE 不阻塞读写，TRUNCATE 落盘收缩 wal 文件 */
+export function checkpoint(mode: 'PASSIVE' | 'TRUNCATE' = 'PASSIVE'): void {
+  db.exec(`PRAGMA wal_checkpoint(${mode})`)
+}
+
+/** 清理 FTS 中指向已删影片的孤儿索引，返回清理条数 */
+export function cleanupFtsOrphans(): number {
+  const r = db.prepare(`DELETE FROM videos_fts WHERE video_id NOT IN (SELECT id FROM videos)`).run()
+  return Number(r.changes)
+}
+
 // ---------- 源 ----------
 
 export function listSources(): SourceRow[] {
@@ -28,6 +52,10 @@ export function upsertSource(name: string, url: string): SourceRow {
 }
 
 export function deleteSource(id: number): void {
+  // 先清该源影片的 FTS 索引，避免 CASCADE 删片后留下孤儿索引
+  db.prepare(
+    `DELETE FROM videos_fts WHERE video_id IN (SELECT v.id FROM videos v WHERE v.source_id = ?)`
+  ).run(id)
   db.prepare('DELETE FROM sources WHERE id = ?').run(id)
 }
 
@@ -185,44 +213,47 @@ function syncFts(videoId: number, name: string, actors: string, intro: string): 
 
 /** 返回 true 表示新增，false 表示更新 */
 export function upsertVideo(input: VideoInput): boolean {
-  const existing = db
-    .prepare('SELECT * FROM videos WHERE source_id = ? AND vod_id = ?')
-    .get(input.sourceId, input.vodId) as unknown as VideoRow | undefined
-
   const now = Date.now()
   const norm = normalize(input.name)
   const year = input.pubdate ? input.pubdate.slice(0, 4) : ''
 
-  if (existing) {
-    db.prepare(
-      `UPDATE videos SET type_id = ?, name = ?, norm_name = ?, pic = ?, remarks = ?,
-         year = ?, area = ?, lang = ?, score = ?, actors = ?, intro = ?, vod_time = ?, vod_time_add = ?, updated_at = ?
-       WHERE id = ?`
-    ).run(
-      input.typeId, input.name, norm, input.pic, input.remarks,
-      year, input.area, input.lang, input.score, input.actors, input.intro,
-      input.time, input.timeAdd, now, existing.id
-    )
-    replaceLines(existing.id, input.lines)
-    syncFts(existing.id, input.name, input.actors, input.intro)
-    return false
-  }
+  return withTx(() => {
+    const existing = db
+      .prepare('SELECT * FROM videos WHERE source_id = ? AND vod_id = ?')
+      .get(input.sourceId, input.vodId) as unknown as VideoRow | undefined
 
-  const r = db
-    .prepare(
-      `INSERT INTO videos (source_id, vod_id, type_id, name, norm_name, pic, remarks,
-         year, area, lang, score, actors, intro, vod_time, vod_time_add, first_seen_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-    .run(
-      input.sourceId, input.vodId, input.typeId, input.name, norm, input.pic, input.remarks,
-      year, input.area, input.lang, input.score, input.actors, input.intro,
-      input.time, input.timeAdd, now, now
-    )
-  const videoId = Number(r.lastInsertRowid)
-  replaceLines(videoId, input.lines)
-  syncFts(videoId, input.name, input.actors, input.intro)
-  return true
+    if (existing) {
+      db.prepare(
+        `UPDATE videos SET type_id = ?, name = ?, norm_name = ?, pic = ?, remarks = ?,
+           year = ?, area = ?, lang = ?, score = ?, actors = ?, intro = ?, vod_time = ?, vod_time_add = ?,
+           last_seen_at = ?, updated_at = ?
+         WHERE id = ?`
+      ).run(
+        input.typeId, input.name, norm, input.pic, input.remarks,
+        year, input.area, input.lang, input.score, input.actors, input.intro,
+        input.time, input.timeAdd, now, now, existing.id
+      )
+      replaceLines(existing.id, input.lines)
+      syncFts(existing.id, input.name, input.actors, input.intro)
+      return false
+    }
+
+    const r = db
+      .prepare(
+        `INSERT INTO videos (source_id, vod_id, type_id, name, norm_name, pic, remarks,
+           year, area, lang, score, actors, intro, vod_time, vod_time_add, last_seen_at, first_seen_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        input.sourceId, input.vodId, input.typeId, input.name, norm, input.pic, input.remarks,
+        year, input.area, input.lang, input.score, input.actors, input.intro,
+        input.time, input.timeAdd, now, now, now
+      )
+    const videoId = Number(r.lastInsertRowid)
+    replaceLines(videoId, input.lines)
+    syncFts(videoId, input.name, input.actors, input.intro)
+    return true
+  })
 }
 
 export interface VideoQuery {
@@ -254,20 +285,26 @@ export function listVideos(q: VideoQuery): VideoList {
   }
   if (q.wd && q.wd.trim()) {
     const kw = `%${q.wd.trim()}%`
-    where.push('(v.name LIKE ? OR v.norm_name LIKE ? OR v.actors LIKE ?)')
-    params.push(kw, kw, kw)
+    where.push('(v.name LIKE ? OR v.norm_name LIKE ? OR v.actors LIKE ? OR v.intro LIKE ?)')
+    params.push(kw, kw, kw, kw)
   }
 
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : ''
-  const total = (db.prepare(`SELECT COUNT(*) AS c FROM videos v ${whereSql}`).get(...params) as { c: number }).c
+
+  // 跨源同名聚合：同一归一化名取组内最小 id 的一条为主条目
+  const group = `(SELECT norm_name, MIN(id) AS mid
+                  FROM videos v ${whereSql} GROUP BY norm_name)`
+  const total = (db.prepare(`SELECT COUNT(*) AS c FROM ${group}`).get(...params) as { c: number }).c
 
   const offset = (q.page - 1) * q.size
   const items = db
     .prepare(
-      `SELECT v.* FROM videos v ${whereSql}
+      `SELECT v.* FROM videos v
+       JOIN ${group} g ON v.norm_name = g.norm_name AND v.id = g.mid
+       ${whereSql}
        ORDER BY v.updated_at DESC, v.id DESC LIMIT ? OFFSET ?`
     )
-    .all(...params, q.size, offset) as unknown as VideoRow[]
+    .all(...params, ...params, q.size, offset) as unknown as VideoRow[]
 
   return { items, total, page: q.page, size: q.size }
 }
@@ -295,6 +332,50 @@ export function getVideoDetail(id: number): VideoDetail | undefined {
   }))
 
   return { video, lines: detailLines }
+}
+
+// ---------- 采集治理 ----------
+
+/** 标记本次采集见到的影片最近出现时间（增量采集只更新时间，不删历史片） */
+export function touchSeen(sourceId: number, vodIds: string[]): void {
+  if (!vodIds.length) return
+  const stmt = db.prepare('UPDATE videos SET last_seen_at = ? WHERE source_id = ? AND vod_id = ?')
+  const now = Date.now()
+  withTx(() => {
+    for (const v of vodIds) stmt.run(now, sourceId, v)
+  })
+}
+
+/** 全量采集后清理：删除该源本次未出现的影片（连带线路/选集与 FTS），返回删除条数 */
+export function pruneUnseen(sourceId: number, seenVodIds: Set<string>): number {
+  const rows = db
+    .prepare('SELECT id, vod_id FROM videos WHERE source_id = ?')
+    .all(sourceId) as { id: number; vod_id: string }[]
+  const stale = rows.filter((r) => !seenVodIds.has(r.vod_id)).map((r) => r.id)
+  if (!stale.length) return 0
+  withTx(() => {
+    const delFts = db.prepare('DELETE FROM videos_fts WHERE video_id = ?')
+    const del = db.prepare('DELETE FROM videos WHERE id = ?')
+    for (const id of stale) {
+      delFts.run(id)
+      del.run(id)
+    }
+  })
+  return stale.length
+}
+
+/** 全量采集后清理：删除该源本次未返回的旧分类，返回删除条数 */
+export function pruneCategories(sourceId: number, seenTypeIds: Set<string>): number {
+  const rows = db
+    .prepare('SELECT id, type_id FROM categories WHERE source_id = ?')
+    .all(sourceId) as { id: number; type_id: string }[]
+  const stale = rows.filter((r) => !seenTypeIds.has(r.type_id)).map((r) => r.id)
+  if (!stale.length) return 0
+  const del = db.prepare('DELETE FROM categories WHERE id = ?')
+  withTx(() => {
+    for (const id of stale) del.run(id)
+  })
+  return stale.length
 }
 
 function fileSize(p: string): number {

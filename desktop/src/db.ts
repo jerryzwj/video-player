@@ -45,6 +45,7 @@ CREATE TABLE IF NOT EXISTS videos (
   meta TEXT NOT NULL DEFAULT '',
   vod_time TEXT NOT NULL DEFAULT '',
   vod_time_add INTEGER NOT NULL DEFAULT 0,
+  last_seen_at INTEGER NOT NULL DEFAULT 0,
   first_seen_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   UNIQUE(source_id, vod_id),
@@ -68,12 +69,15 @@ CREATE TABLE IF NOT EXISTS episodes (
   FOREIGN KEY(line_id) REFERENCES lines(id) ON DELETE CASCADE
 );
 
-CREATE VIRTUAL TABLE IF NOT EXISTS videos_fts USING fts5(
+DROP TABLE IF EXISTS videos_fts;
+CREATE VIRTUAL TABLE videos_fts USING fts5(
   video_id UNINDEXED,
   name,
   actors,
-  intro
+  intro,
+  tokenize = 'trigram'
 );
+INSERT INTO videos_fts (video_id, name, actors, intro) SELECT id, name, actors, intro FROM videos;
 `)
 
 /** 旧库补列：缺列则 ALTER，不重建、不丢数据 */
@@ -86,6 +90,7 @@ function ensureColumn(table: string, col: string, ddl: string): void {
 
 ensureColumn('videos', 'vod_time', "vod_time TEXT NOT NULL DEFAULT ''")
 ensureColumn('videos', 'vod_time_add', 'vod_time_add INTEGER NOT NULL DEFAULT 0')
+ensureColumn('videos', 'last_seen_at', 'last_seen_at INTEGER NOT NULL DEFAULT 0')
 
 export interface SourceRow {
   id: number
@@ -124,6 +129,7 @@ export interface VideoRow {
   meta: string
   vod_time: string
   vod_time_add: number
+  last_seen_at: number
   first_seen_at: number
   updated_at: number
 }

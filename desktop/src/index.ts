@@ -2,6 +2,7 @@ import express from 'express'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import { registerRoutes } from './http.js'
+import * as repo from './repo.js'
 import { PORT } from './config.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -9,6 +10,10 @@ const publicDir = join(__dirname, '..', 'public')
 
 const app = express()
 app.use(express.json())
+
+// 启动：清理 FTS 孤儿索引并回收一段 WAL
+repo.cleanupFtsOrphans()
+repo.checkpoint('PASSIVE')
 
 registerRoutes(app)
 

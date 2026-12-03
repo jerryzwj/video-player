@@ -4,6 +4,7 @@ import { COLLECT_CONCURRENCY } from './config.js'
 import type { SourceRow } from './db.js'
 
 const REQUEST_TIMEOUT = 10_000
+const RETRY_TIMES = 2
 
 function str(o: Record<string, unknown>, key: string): string {
   const v = o[key]
@@ -19,15 +20,41 @@ function toNum(v: unknown): number {
 
 async function fetchJson(api: string, params: Record<string, string>): Promise<Record<string, unknown>> {
   const qs = new URLSearchParams(params)
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT)
-  try {
-    const resp = await fetch(`${api}?${qs.toString()}`, { signal: controller.signal })
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
-    return (await resp.json()) as Record<string, unknown>
-  } finally {
-    clearTimeout(timer)
+  const url = `${api}?${qs.toString()}`
+  const origin = new URL(api).origin
+  let lastErr: unknown
+
+  for (let attempt = 0; attempt <= RETRY_TIMES; attempt++) {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT)
+    try {
+      const resp = await fetch(url, {
+        signal: controller.signal,
+        headers: { Referer: origin, 'User-Agent': 'Mozilla/5.0' }
+      })
+      // 4xx 不重试；429/5xx 与网络/超时错误退避重试
+      if (resp.status >= 400 && resp.status < 500) throw new Error(`HTTP ${resp.status}`)
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
+      const text = await resp.text()
+      let json: unknown
+      try {
+        json = JSON.parse(text)
+      } catch {
+        throw new Error('响应非 JSON')
+      }
+      if (typeof json !== 'object' || json === null) throw new Error('响应结构异常')
+      return json as Record<string, unknown>
+    } catch (e) {
+      lastErr = e
+      const status = e instanceof Error ? e.message : ''
+      const clientErr = /HTTP 4\d\d/.test(status)
+      if (attempt === RETRY_TIMES || clientErr) break
+      await new Promise((r) => setTimeout(r, 300 * 2 ** attempt))
+    } finally {
+      clearTimeout(timer)
+    }
   }
+  throw lastErr instanceof Error ? lastErr : new Error('请求失败')
 }
 
 async function fetchCats(api: string): Promise<Cat[]> {
@@ -82,6 +109,8 @@ export interface CollectResult {
   videosUpdated: number
   episodes: number
   skipped: number
+  prunedVideos: number
+  prunedCategories: number
   errors: string[]
 }
 
@@ -142,20 +171,27 @@ export async function collectSource(source: SourceRow, opts: CollectOptions): Pr
     videosUpdated: 0,
     episodes: 0,
     skipped: 0,
+    prunedVideos: 0,
+    prunedCategories: 0,
     errors: []
   }
 
   const cutoff = days > 0 ? Date.now() - days * 86_400_000 : 0
+  const seenVodIds = new Set<string>()
+  const seenTypeIds = new Set<string>()
 
   let cats: Cat[] = []
+  let catsOk = true
   try {
     cats = await fetchCats(source.url)
   } catch (e) {
+    catsOk = false
     result.errors.push(`分类拉取失败：${e instanceof Error ? e.message : String(e)}`)
   }
 
   for (const c of cats) {
     repo.upsertCategory(source.id, c.id, c.name, c.pid)
+    seenTypeIds.add(c.id)
   }
   result.categories = cats.length
 
@@ -181,6 +217,11 @@ export async function collectSource(source: SourceRow, opts: CollectOptions): Pr
             st.skipped++
             continue
           }
+          // 无可播线路的空片不入库
+          if (!drama.lines.length) {
+            st.skipped++
+            continue
+          }
           const isNew = repo.upsertVideo({
             sourceId: source.id,
             vodId: drama.id,
@@ -198,6 +239,7 @@ export async function collectSource(source: SourceRow, opts: CollectOptions): Pr
             intro: drama.intro,
             lines: drama.lines
           })
+          seenVodIds.add(drama.id)
           if (isNew) st.videosNew++
           else st.videosUpdated++
           st.episodes += drama.lines.reduce((sum, l) => sum + l.episodes.length, 0)
@@ -220,6 +262,14 @@ export async function collectSource(source: SourceRow, opts: CollectOptions): Pr
     result.episodes += st.episodes
     result.skipped += st.skipped
     result.errors.push(...st.errors)
+  }
+
+  // 增量采集只更新最近见到时间；仅全量采集且分类拉取成功时清理失效片与旧分类
+  repo.touchSeen(source.id, [...seenVodIds])
+  const isFull = days === 0 && maxPages === 0
+  if (isFull && catsOk) {
+    result.prunedVideos = repo.pruneUnseen(source.id, seenVodIds)
+    result.prunedCategories = repo.pruneCategories(source.id, seenTypeIds)
   }
 
   repo.markSourceSync(source.id, result.errors.length ? 'error' : 'ok', result.errors[0] ?? null)
