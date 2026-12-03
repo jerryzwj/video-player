@@ -60,6 +60,9 @@ for (const h of loadHistory()) {
     status: h.status,
     done: h.status === 'done' ? 1 : 0,
     total: 1,
+    bytes: 0,
+    speed: 0,
+    startedAt: 0,
     error: h.error || '',
     createdAt: h.createdAt
   })
@@ -204,6 +207,7 @@ async function downloadSegments(segments, onProgress, signal) {
   const buffers = new Array(segments.length)
   let done = 0
   let cursor = 0
+  let bytesLoaded = 0
 
   async function worker() {
     while (cursor < segments.length) {
@@ -211,17 +215,17 @@ async function downloadSegments(segments, onProgress, signal) {
       const seg = segments[idx]
       try {
         const data = await fetchBufferRetry(seg.url, signal)
+        let out = data
         if (seg.key) {
-          const plain = await crypto.subtle.decrypt({ name: 'AES-CBC', iv: seg.iv }, seg.key, data)
-          buffers[idx] = plain
-        } else {
-          buffers[idx] = data
+          out = await crypto.subtle.decrypt({ name: 'AES-CBC', iv: seg.iv }, seg.key, data)
         }
+        buffers[idx] = out
+        bytesLoaded += out.byteLength
       } catch (e) {
         throw new Error(`分片 ${idx + 1}/${segments.length}: ${e instanceof Error ? e.message : e}`)
       }
       done++
-      onProgress({ done, total: segments.length })
+      onProgress({ done, total: segments.length, bytes: bytesLoaded })
     }
   }
 
@@ -248,7 +252,7 @@ function safeName(name) {
 async function downloadEpisode(dramaName, epName, url, onProgress, signal) {
   if (!/\.m3u8(\?|#|$)/i.test(url)) {
     const buf = await fetchBuffer(url, signal)
-    onProgress({ done: 1, total: 1 })
+    onProgress({ done: 1, total: 1, bytes: buf.byteLength })
     triggerDownload(new Blob([buf], { type: 'video/mp4' }), `${safeName(dramaName + '-' + epName)}.mp4`)
     return
   }
@@ -306,6 +310,9 @@ function enqueue(items) {
       status: 'pending',
       done: 0,
       total: 0,
+      bytes: 0,
+      speed: 0,
+      startedAt: 0,
       error: '',
       createdAt: Date.now()
     })
@@ -339,8 +346,7 @@ async function runWorker() {
           task.epName,
           task.url,
           (p) => {
-            task.done = p.done
-            task.total = p.total
+            recordProgress(task, p)
             scheduleProgressNotify()
           },
           ctrl.signal
@@ -348,6 +354,8 @@ async function runWorker() {
         task.status = 'done'
         if (!task.total) task.total = 1
         task.done = task.total
+        task.speed = 0
+        task.startedAt = 0
       } catch (e) {
         if (task.tombstone) {
           // 用户在下载中删除：不回写状态，由 removeTask 直接移除
@@ -396,6 +404,9 @@ function resumeTask(id) {
   task.status = 'pending'
   task.done = 0
   task.total = 0
+  task.bytes = 0
+  task.speed = 0
+  task.startedAt = 0
   task.error = ''
   task.abortBy = ''
   task.tombstone = false
@@ -444,6 +455,28 @@ function progressOf(t) {
   return Math.min(100, Math.round((t.done / t.total) * 100))
 }
 
+/** 累计已下载字节并估算平均速度（B/s） */
+function recordProgress(task, p) {
+  task.done = p.done
+  task.total = p.total
+  task.bytes = p.bytes || 0
+  if (!task.startedAt) task.startedAt = Date.now()
+  const elapsed = (Date.now() - task.startedAt) / 1000
+  task.speed = elapsed >= 0.5 && task.bytes > 0 ? task.bytes / elapsed : 0
+}
+
+function formatSpeed(bps) {
+  if (!bps || bps < 1) return '0 KB/s'
+  if (bps >= 1024 * 1024) return (bps / 1024 / 1024).toFixed(1) + ' MB/s'
+  return Math.round(bps / 1024) + ' KB/s'
+}
+
+function formatSize(bytes) {
+  if (!bytes) return '0 MB'
+  if (bytes >= 1024 * 1024) return (bytes / 1024 / 1024).toFixed(1) + ' MB'
+  return Math.round(bytes / 1024) + ' KB'
+}
+
 function activeCount() {
   return DL.tasks.filter((t) => t.status === 'pending' || t.status === 'running').length
 }
@@ -490,6 +523,18 @@ function headActionsHtml(active, hasFinished) {
   )
 }
 
+function subMeta(t) {
+  const parts = []
+  if (t.lineName) parts.push(`<span class="dl-line">${escapeHtml(t.lineName)}</span>`)
+  if (t.status === 'running') {
+    parts.push(`<span class="dl-speed">${formatSpeed(t.speed)}</span>`)
+    if (t.bytes) parts.push(`<span class="dl-size">${formatSize(t.bytes)}</span>`)
+  } else {
+    parts.push(`<span class="dl-status">${STATUS_TEXT[t.status]}</span>`)
+  }
+  return parts.join('')
+}
+
 function listHtml() {
   const tasks = DL.tasks
   const items = tasks
@@ -503,7 +548,7 @@ function listHtml() {
         <div class="dl-item-row">
           <div class="dl-item-main">
             <div class="dl-item-name">${escapeHtml(t.dramaName)} · ${escapeHtml(t.epName)}</div>
-            <div class="dl-item-sub">${t.lineName ? `<span class="dl-line">${escapeHtml(t.lineName)}</span>` : ''}<span class="dl-status">${STATUS_TEXT[t.status]}</span></div>
+            <div class="dl-item-sub">${subMeta(t)}</div>
           </div>
           <div class="dl-item-right">${right}<div class="dl-actions">${actionButtons(t)}</div></div>
         </div>
@@ -610,6 +655,7 @@ function initPanel() {
 DL.enqueue = enqueue
 DL.findTask = findTask
 DL.progressOf = progressOf
+DL.formatSpeed = formatSpeed
 DL.activeCount = activeCount
 DL.pauseTask = pauseTask
 DL.resumeTask = resumeTask

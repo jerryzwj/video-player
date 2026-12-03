@@ -587,7 +587,7 @@ function refreshDlBtn() {
     btn.textContent = '⬇ 下载本集'
     btn.disabled = false
   } else if (t.status === 'running') {
-    btn.textContent = `下载中 ${DL.progressOf(t)}%`
+    btn.textContent = `下载中 ${DL.progressOf(t)}% · ${DL.formatSpeed(t.speed)}`
     btn.disabled = true
   } else if (t.status === 'pending') {
     btn.textContent = '排队中'

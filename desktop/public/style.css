@@ -1057,7 +1057,7 @@ textarea {
 }
 
 .dl-bar {
-  width: 90px;
+  width: 64px;
   height: 6px;
   background: var(--border);
   border-radius: 999px;
@@ -1075,6 +1075,18 @@ textarea {
   color: var(--text-sub);
   min-width: 38px;
   text-align: right;
+}
+
+.dl-speed {
+  color: var(--accent);
+  white-space: nowrap;
+  flex: none;
+}
+
+.dl-size {
+  color: var(--text-faint);
+  white-space: nowrap;
+  flex: none;
 }
 
 .dl-tag {
@@ -1112,7 +1124,7 @@ textarea {
   color: var(--text-sub);
   border-radius: var(--radius-sm);
   font-size: 12px;
-  padding: 3px 10px;
+  padding: 3px 8px;
   white-space: nowrap;
 }
 
