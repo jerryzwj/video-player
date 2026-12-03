@@ -251,6 +251,12 @@ textarea {
   margin-bottom: 18px;
   scrollbar-width: thin;
   -webkit-overflow-scrolling: touch;
+  cursor: grab;
+}
+
+.cat-bar.grabbing {
+  cursor: grabbing;
+  user-select: none;
 }
 
 .cat-bar::-webkit-scrollbar {

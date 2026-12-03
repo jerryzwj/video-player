@@ -347,6 +347,58 @@ async function renderHome() {
   }
 }
 
+/** 横向分类条：鼠标按住拖拽滚动、滚轮横向滚动；拖拽位移后抑制误触点击选中 */
+function enableDragScroll(bar) {
+  let startX = 0
+  let startScroll = 0
+  let dragging = false
+  let moved = false
+
+  bar.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'mouse') return
+    dragging = true
+    moved = false
+    startX = e.clientX
+    startScroll = bar.scrollLeft
+    bar.classList.add('grabbing')
+  })
+  bar.addEventListener('pointermove', (e) => {
+    if (!dragging) return
+    const dx = e.clientX - startX
+    if (Math.abs(dx) > 4) moved = true
+    bar.scrollLeft = startScroll - dx
+  })
+  const endDrag = () => {
+    dragging = false
+    bar.classList.remove('grabbing')
+  }
+  bar.addEventListener('pointerup', endDrag)
+  bar.addEventListener('pointercancel', endDrag)
+  bar.addEventListener('pointerleave', endDrag)
+
+  bar.addEventListener(
+    'click',
+    (e) => {
+      if (moved) {
+        e.stopPropagation()
+        e.preventDefault()
+        moved = false
+      }
+    },
+    true
+  )
+
+  bar.addEventListener(
+    'wheel',
+    (e) => {
+      if (e.deltaY === 0) return
+      e.preventDefault()
+      bar.scrollLeft += e.deltaY
+    },
+    { passive: false }
+  )
+}
+
 function bindFilterBarEvents() {
   const map = { filterArea: 'area', filterYear: 'year', filterScore: 'score', filterSort: 'sort' }
   for (const [id, key] of Object.entries(map)) {
@@ -359,6 +411,7 @@ function bindFilterBarEvents() {
       renderHome()
     }
   }
+  $view.querySelectorAll('.cat-bar').forEach(enableDragScroll)
 }
 
 // ---------- 搜索 ----------
