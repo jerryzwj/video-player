@@ -153,14 +153,14 @@ async function doImportRemote() {
   padding: 8px 14px;
   border-radius: 10px;
   border: 0;
-  background: transparent;
-  color: var(--text-faint);
+  background: var(--bg-3);
+  color: var(--text-sub);
   white-space: nowrap;
 }
 
 .nav-link.router-link-active {
-  color: var(--accent);
-  background: var(--accent-bg);
+  color: #06130c;
+  background: var(--accent);
   font-weight: 600;
 }
 
@@ -233,7 +233,7 @@ async function doImportRemote() {
     height: auto;
     gap: 10px;
     row-gap: 10px;
-    padding: 10px 0;
+    padding: 10px 14px;
   }
   .brand {
     order: 1;
