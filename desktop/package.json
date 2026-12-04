@@ -1,6 +1,6 @@
 {
   "name": "jian-video-desktop",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "简·视频 — Windows 桌面端影视库（内置本地服务，支持局域网访问）",
   "main": "electron/main.cjs",
   "type": "module",

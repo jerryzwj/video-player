@@ -1222,6 +1222,13 @@ async function renderSettings() {
   } catch {
     downloadDir = ''
   }
+  let dataDir = ''
+  try {
+    const dd = await api('/api/data-dir')
+    dataDir = dd.dir || ''
+  } catch {
+    dataDir = ''
+  }
   const favCount = getFavs().length
   const histCount = getHist().length
   const lsBytes = localStorageBytes()
@@ -1256,6 +1263,20 @@ async function renderSettings() {
           </div>
           <div class="usage-right">
             <span class="usage-size">${stat.sources} 源 · ${stat.videos} 部 · ${stat.episodes} 集 · ${fmtSize(stat.dbSizeBytes)}</span>
+          </div>
+        </li>
+        <li>
+          <div class="usage-main">
+            <div class="usage-name">数据目录 <span class="tag">库 / 封面 / 已下载</span></div>
+            <div class="hint">数据库、封面缓存与已下载视频存放位置，可迁到其他盘；切换后需重启生效</div>
+          </div>
+          <div class="usage-right">
+            <span class="usage-size usage-path">${esc(dataDir)}</span>
+            ${
+              window.desktop
+                ? `<button class="btn btn-ghost sm" id="dataDirOpenBtn">打开</button><button class="btn btn-ghost sm" id="dataDirChooseBtn">迁移到…</button>`
+                : '<span class="hint">桌面端可修改</span>'
+            }
           </div>
         </li>
         <li>
@@ -1382,6 +1403,24 @@ async function renderSettings() {
         renderSettings()
       } catch (err) {
         toast(err.message)
+      }
+    }
+  }
+
+  const dataDirOpenBtn = document.getElementById('dataDirOpenBtn')
+  if (dataDirOpenBtn) dataDirOpenBtn.onclick = () => window.desktop?.openDataDir()
+  const dataDirChooseBtn = document.getElementById('dataDirChooseBtn')
+  if (dataDirChooseBtn) {
+    dataDirChooseBtn.onclick = async () => {
+      const res = await window.desktop?.pickDataDir()
+      if (!res || res.canceled) return
+      if (res.error) {
+        toast(res.error)
+        return
+      }
+      toast('数据已迁移到新目录，重启后生效')
+      if (confirm('数据已迁移到：\n' + res.dir + '\n\n是否立即重启应用？')) {
+        window.desktop?.restartApp()
       }
     }
   }

@@ -3,7 +3,7 @@ import * as repo from './repo.js'
 import { collectSource, fetchRemoteCats } from './collector.js'
 import { parseSourceList } from './parse.js'
 import * as downloader from './downloader.js'
-import { DEFAULT_MAX_PAGES, PAGE_SIZE, COVER_DIR, COVER_PORT } from './config.js'
+import { DEFAULT_MAX_PAGES, PAGE_SIZE, COVER_DIR, COVER_PORT, DATA_DIR } from './config.js'
 import { createHash } from 'node:crypto'
 import {
   existsSync,
@@ -262,6 +262,10 @@ export function registerRoutes(app: express.Express): void {
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, coverPort: COVER_PORT, stats: repo.stats() })
+  })
+
+  app.get('/api/data-dir', (_req, res) => {
+    res.json({ dir: DATA_DIR })
   })
 
   app.post(

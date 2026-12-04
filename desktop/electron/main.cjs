@@ -17,19 +17,53 @@ const GITHUB_URL = 'https://github.com/jerryzwj/video-player'
 if (process.env.ELECTRON_RUN_AS_NODE) delete process.env.ELECTRON_RUN_AS_NODE
 app.setAppUserModelId(APP_ID)
 
-// ---------- 数据目录：统一落在 Electron userData（%APPDATA%/<app>），与安装目录解耦 ----------
-// 覆盖安装 / 卸载都不会清除已有数据库；绿色便携包可用环境变量 JIAN_VIDEO_DATA_DIR 指定到程序目录。
+// ---------- 数据目录：可自定义到非系统盘；引导路径记录在 userData 下的极小 bootstrap.json ----------
+// 库 / 封面缓存 / 已下载视频整体落在所选目录；覆盖安装、卸载都不清除所选目录内的数据。
+// 优先级：环境变量 JIAN_VIDEO_DATA_DIR > bootstrap 记录 > 默认 userData/data。
+function bootstrapPath() {
+  return path.join(app.getPath('userData'), 'bootstrap.json')
+}
+
+function readBootstrap() {
+  try {
+    const raw = fs.readFileSync(bootstrapPath(), 'utf8')
+    const j = JSON.parse(raw)
+    return typeof j.dataDir === 'string' && j.dataDir ? j.dataDir : ''
+  } catch (_) {
+    return ''
+  }
+}
+
+function writeBootstrap(dir) {
+  fs.writeFileSync(bootstrapPath(), JSON.stringify({ dataDir: dir }, null, 2))
+}
+
+function defaultDataDir() {
+  return path.join(app.getPath('userData'), 'data')
+}
+
 function resolveDataDir() {
   const envDir = process.env.JIAN_VIDEO_DATA_DIR
   if (envDir) {
     fs.mkdirSync(envDir, { recursive: true })
     return envDir
   }
-  return path.join(app.getPath('userData'), 'data')
+  const saved = readBootstrap()
+  if (saved) {
+    fs.mkdirSync(saved, { recursive: true })
+    return saved
+  }
+  return defaultDataDir()
+}
+
+// 递归复制数据目录（库 + WAL/SHM + 封面缓存 + 已下载视频），迁移时先复制不删除旧目录，便于回退。
+function copyDataDir(from, to) {
+  fs.mkdirSync(to, { recursive: true })
+  fs.cpSync(from, to, { recursive: true, force: true, errorOnExist: false })
 }
 
 // 旧版本曾把安装版数据误判为便携、写到 exe 同目录 data/，覆盖安装会被清；
-// 一次性把旧便携库迁到 userData，避免老用户升级后丢库。
+// 一次性把旧便携库迁到当前数据目录，避免老用户升级后丢库。
 function migrateLegacyPortableData(dataDir) {
   if (!app.isPackaged) return
   try {
@@ -257,6 +291,39 @@ ipcMain.handle('desktop:pick-download-dir', async () => {
 ipcMain.handle('desktop:open-download-dir', async () => {
   const dir = await fetchDownloadDir()
   if (dir) await shell.openPath(dir)
+})
+
+// ---------- 数据目录（库 / 封面缓存 / 已下载视频）自定义与迁移 ----------
+ipcMain.handle('desktop:get-data-dir', () => {
+  return { dir: paths.data, isDefault: paths.data === defaultDataDir() }
+})
+
+ipcMain.handle('desktop:open-data-dir', async () => {
+  if (paths.data) await shell.openPath(paths.data)
+})
+
+ipcMain.handle('desktop:pick-data-dir', async () => {
+  const r = await dialog.showOpenDialog(mainWindow, {
+    title: '选择数据目录（库、封面缓存与已下载视频将迁移到此处）',
+    properties: ['openDirectory', 'createDirectory']
+  })
+  if (r.canceled) return { canceled: true }
+  const target = r.filePaths[0]
+  if (!target) return { canceled: true }
+  const norm = (p) => p.replace(/\\/g, '/').toLowerCase()
+  if (norm(target) === norm(paths.data)) return { error: '新目录与当前目录相同' }
+  try {
+    copyDataDir(paths.data, target)
+    writeBootstrap(target)
+    return { dir: target }
+  } catch (err) {
+    return { error: err && err.message ? err.message : '迁移失败，请检查目录权限' }
+  }
+})
+
+ipcMain.handle('desktop:restart-app', () => {
+  app.relaunch()
+  app.quit()
 })
 
 function showWindow() {

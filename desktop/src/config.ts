@@ -14,16 +14,16 @@ export const HOST = process.env.HOST || '0.0.0.0'
 export const COVER_PORT = Number(process.env.COVER_PORT || PORT + 1)
 
 /** SQLite 单文件路径，目录自动创建 */
-const dataDir = process.env.DATA_DIR || join(__dirname, '..', 'data')
-mkdirSync(dataDir, { recursive: true })
-export const DB_PATH = process.env.DB_PATH || join(dataDir, 'library.sqlite')
+export const DATA_DIR = process.env.DATA_DIR || join(__dirname, '..', 'data')
+mkdirSync(DATA_DIR, { recursive: true })
+export const DB_PATH = process.env.DB_PATH || join(DATA_DIR, 'library.sqlite')
 
 /** 封面海报本地缓存目录：按图址哈希落盘，命中后直接回源文件 */
-export const COVER_DIR = join(dataDir, 'covers')
+export const COVER_DIR = join(DATA_DIR, 'covers')
 mkdirSync(COVER_DIR, { recursive: true })
 
 /** 下载视频落盘目录：客户端由后端队列直接保存到本机 */
-export const DOWNLOAD_DIR = process.env.DOWNLOAD_DIR || join(dataDir, 'downloads')
+export const DOWNLOAD_DIR = process.env.DOWNLOAD_DIR || join(DATA_DIR, 'downloads')
 mkdirSync(DOWNLOAD_DIR, { recursive: true })
 
 /** 单次采集默认最多翻页数；0 表示不限制（全量） */
