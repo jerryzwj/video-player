@@ -39,17 +39,19 @@ export const state = reactive({
   currentUrl: load<string>('currentUrl', ''),
   recentSearch: load<string[]>('recentSearch', []),
   favorites: load<ShelfItem[]>('favorites', []),
-  history: load<ShelfItem[]>('history', [])
+  history: load<ShelfItem[]>('history', []),
+  activeCat: load<string>('activeCat', '')
 })
 
 watch(
-  () => [state.sources, state.currentUrl, state.recentSearch, state.favorites, state.history],
+  () => [state.sources, state.currentUrl, state.recentSearch, state.favorites, state.history, state.activeCat],
   () => {
     save('sources', state.sources)
     save('currentUrl', state.currentUrl)
     save('recentSearch', state.recentSearch)
     save('favorites', state.favorites)
     save('history', state.history)
+    save('activeCat', state.activeCat)
   },
   { deep: true }
 )
@@ -107,6 +109,7 @@ export function resetAll(): void {
   state.recentSearch = []
   state.favorites = []
   state.history = []
+  state.activeCat = ''
   localStorage.clear()
 }
 

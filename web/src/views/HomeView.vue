@@ -24,7 +24,11 @@ onMounted(() => {
 })
 
 const cats = ref<Cat[]>([])
-const activeCat = ref('')
+// 分类选中态挂全局状态持久化：进详情再返回不丢失
+const activeCat = computed({
+  get: () => state.activeCat,
+  set: (v: string) => (state.activeCat = v)
+})
 const items = ref<Drama[]>([])
 const page = ref(1)
 const pageCount = ref(1)

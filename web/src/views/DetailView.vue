@@ -116,7 +116,12 @@ function playEpisode(lineIdx: number, epIdx: number) {
 
   if (/\.m3u8(\?|#|$)/i.test(ep.url)) {
     if (Hls.isSupported()) {
-      hls = new Hls()
+      hls = new Hls({
+        // 前向缓冲 2 分钟；缓冲体积上限 300MB；自适应缓冲上限保持默认
+        maxBufferLength: 120,
+        maxBufferSize: 300 * 1000 * 1000,
+        maxMaxBufferLength: 600
+      })
       hls.loadSource(ep.url)
       hls.attachMedia(video)
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
