@@ -32,7 +32,10 @@
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textColor="@color/tv_text_sub"
+            android:shadowColor="#99000000"
+            android:shadowDy="1"
+            android:shadowRadius="4"
+            android:textColor="#CCFFFFFF"
             android:textSize="10sp" />
 
         <TextView
@@ -42,7 +45,10 @@
             android:layout_marginTop="2dp"
             android:ellipsize="end"
             android:maxLines="2"
-            android:textColor="@color/tv_text"
+            android:shadowColor="#99000000"
+            android:shadowDy="1"
+            android:shadowRadius="4"
+            android:textColor="#FFFFFFFF"
             android:textSize="13sp" />
     </LinearLayout>
 </FrameLayout>

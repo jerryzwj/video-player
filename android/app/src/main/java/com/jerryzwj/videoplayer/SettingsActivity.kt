@@ -16,7 +16,7 @@ import android.widget.TextView
  *
  * 改动会即时写 TvStore 并带回到首页：界面模式变了首页重建，DNS 变了首页重载。
  */
-class SettingsActivity : Activity() {
+class SettingsActivity : ThemedActivity() {
 
     private lateinit var store: TvStore
     private lateinit var layItems: LinearLayout
@@ -50,6 +50,7 @@ class SettingsActivity : Activity() {
         val (name, code) = AppInfo.version(this)
         val dir = SafDir.label(this)
         addRow("界面模式　" + UiMode.label(store.uiMode)) { showUiMode() }
+        addRow("外观主题　" + AppTheme.label(store.themeMode)) { showTheme() }
         addRow("采集源　" + sourceSummary()) { openSources() }
         addRow("下载保存目录　" + (if (dir.isEmpty()) "未选择" else dir)) { pickDir() }
         addRow("检查更新　" + name) { UpdateFlow.check(this, manual = true) { msg -> tip(msg) } }
@@ -114,6 +115,29 @@ class SettingsActivity : Activity() {
                     changes.putExtra("ui", true)
                     setResult(RESULT_OK, changes)
                     tip("已切到 " + UiMode.label(mode))
+                    recreate()
+                }
+            }
+        )
+    }
+
+    /** 浅色 / 深色 / 跟随系统，选完本页和首页一起重建 */
+    private fun showTheme() {
+        val modes = AppTheme.MODES
+        val idx = modes.indexOf(store.themeMode).coerceAtLeast(0)
+        Dialogs.list(
+            this,
+            "外观主题（当前：" + AppTheme.label(store.themeMode) + "）",
+            modes.map { AppTheme.label(it) },
+            idx,
+            "取消",
+            onPick = { i ->
+                val mode = modes[i]
+                if (mode != store.themeMode) {
+                    store.themeMode = mode
+                    changes.putExtra("theme", true)
+                    setResult(RESULT_OK, changes)
+                    tip("已切到 " + AppTheme.label(mode))
                     recreate()
                 }
             }

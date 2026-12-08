@@ -22,7 +22,7 @@ import androidx.recyclerview.widget.RecyclerView
  *     注意：接口实测只认中文和英文 / 数字，拼音（如 nianqing）返回 0 条，
  *     所以纯字母键盘只能搜英文片名和数字，中文片名还是得有输入法。
  */
-class SearchActivity : Activity() {
+class SearchActivity : ThemedActivity() {
 
     private lateinit var edit: EditText
     private lateinit var tvHint: TextView

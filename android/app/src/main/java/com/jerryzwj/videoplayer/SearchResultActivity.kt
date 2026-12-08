@@ -14,7 +14,7 @@ import androidx.recyclerview.widget.RecyclerView
  *
  * 点某个结果进选集页，走的是和主页完全一样的数据链路（列表接口已带回线路，进详情不用再请求）。
  */
-class SearchResultActivity : Activity() {
+class SearchResultActivity : ThemedActivity() {
 
     private lateinit var rvResult: RecyclerView
     private lateinit var tvCount: TextView

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:state_focused="true" android:color="#FFFFFFFF" />
+    <!-- 绿底上的文字用主题里的 on-accent，浅色是白字，深色是深绿字 -->
+    <item android:state_focused="true" android:color="@color/tv_on_accent" />
     <item android:color="@color/tv_text" />
 </selector>

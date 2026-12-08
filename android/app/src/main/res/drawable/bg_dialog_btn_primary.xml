@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 主操作按钮：绿色实底，聚焦再亮一点并加白框，按下有涟漪 -->
+<!-- 主操作按钮：绿色胶囊实底，聚焦提亮并加白框，按下有涟漪 -->
 <ripple xmlns:android="http://schemas.android.com/apk/res/android"
     android:color="#66000000">
     <item>
         <selector>
             <item android:state_focused="true">
                 <shape android:shape="rectangle">
-                    <solid android:color="#FF46D96B" />
-                    <corners android:radius="12dp" />
+                    <solid android:color="@color/tv_accent" />
+                    <corners android:radius="999dp" />
                     <stroke
                         android:width="2dp"
                         android:color="#FFFFFFFF" />
@@ -16,7 +16,7 @@
             <item>
                 <shape android:shape="rectangle">
                     <solid android:color="@color/tv_accent" />
-                    <corners android:radius="12dp" />
+                    <corners android:radius="999dp" />
                 </shape>
             </item>
         </selector>

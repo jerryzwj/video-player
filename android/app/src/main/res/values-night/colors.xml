@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  深色主题（ColorOS 流体云深色档）。同名色值在 values/colors.xml。
+  屏幕亮度低的时候用低饱和的墨色底，不要纯黑，卡片才浮得起来。
+-->
+<resources>
+    <color name="tv_bg">#FF0F1318</color>
+    <color name="tv_card">#FF1A2128</color>
+    <color name="tv_card_focus">#FF242E38</color>
+    <color name="tv_surface">#FF1C242D</color>
+    <color name="tv_accent">#FF34C759</color>
+    <color name="tv_accent_soft">#2E34C759</color>
+    <color name="tv_on_accent">#FF06210F</color>
+    <color name="tv_text">#FFE9EFF6</color>
+    <color name="tv_text_sub">#FF8D9AA8</color>
+    <color name="tv_line">#FF2A3542</color>
+    <color name="tv_ripple">#40FFFFFF</color>
+</resources>

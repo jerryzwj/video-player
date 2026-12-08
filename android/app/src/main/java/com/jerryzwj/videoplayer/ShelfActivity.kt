@@ -18,7 +18,7 @@ import java.util.Locale
  * 播放历史 / 我的收藏，两个列表共用这一个页面（extra: mode = history | fav）。
  * 历史上点一条直接续播；收藏上点一条进选集页重新解析线路。
  */
-class ShelfActivity : Activity() {
+class ShelfActivity : ThemedActivity() {
 
     private lateinit var shelf: Shelf
     private lateinit var tvTitle: TextView
@@ -53,7 +53,7 @@ class ShelfActivity : Activity() {
         if (mode == "fav") {
             val list = shelf.favs()
             tvEmpty.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE
-            tvEmpty.text = "还没有收藏。在选集页按「☆ 收藏」就能存下来。"
+            tvEmpty.text = "还没有收藏。在选集页点「☆」就能存下来。"
             rvShelf.adapter = FavAdapter(list) { f ->
                 val i = Intent(this, EpisodesActivity::class.java)
                 i.putExtra("api", f.api)

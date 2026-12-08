@@ -35,7 +35,7 @@ import androidx.media3.ui.TimeBar
  * 一集放完自动接下一集；选集直接把整部剧的地址列表带进来，换集就是换一个 mediaItem，不用重进页面。
  * 画面默认「完整显示」（FIT），竖屏短剧不再被裁；遥控器菜单键可切「铺满裁边」。
  */
-class PlayerActivity : Activity() {
+class PlayerActivity : ThemedActivity() {
 
     private var player: ExoPlayer? = null
     private lateinit var playerView: PlayerView

@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 手机底栏的一项：圆角卡片底，选中/按下/聚焦都变亮 -->
+<!-- 手机底栏的一项：大圆角卡片，选中/聚焦是淡绿底 + 绿描边 -->
 <ripple xmlns:android="http://schemas.android.com/apk/res/android"
-    android:color="#40FFFFFF">
+    android:color="@color/tv_ripple">
     <item>
         <selector>
             <item android:state_focused="true">
                 <shape android:shape="rectangle">
-                    <solid android:color="@color/tv_card_focus" />
-                    <corners android:radius="12dp" />
+                    <solid android:color="@color/tv_accent_soft" />
+                    <corners android:radius="20dp" />
                     <stroke
                         android:width="2dp"
                         android:color="@color/tv_accent" />
@@ -15,17 +15,17 @@
             </item>
             <item android:state_selected="true">
                 <shape android:shape="rectangle">
-                    <solid android:color="@color/tv_card_focus" />
-                    <corners android:radius="12dp" />
+                    <solid android:color="@color/tv_accent_soft" />
+                    <corners android:radius="20dp" />
                     <stroke
-                        android:width="2dp"
+                        android:width="1dp"
                         android:color="@color/tv_accent" />
                 </shape>
             </item>
             <item>
                 <shape android:shape="rectangle">
                     <solid android:color="@color/tv_card" />
-                    <corners android:radius="12dp" />
+                    <corners android:radius="20dp" />
                     <stroke
                         android:width="1dp"
                         android:color="@color/tv_line" />

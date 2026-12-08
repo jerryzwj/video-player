@@ -20,7 +20,7 @@ import androidx.recyclerview.widget.RecyclerView
  * 浏览页：顶部 源 / 搜索 / DNS，分类横条，剧集网格。
  * 全部交互只靠遥控器方向键 + 确定键。
  */
-class MainActivity : Activity() {
+class MainActivity : ThemedActivity() {
 
     private lateinit var store: TvStore
     private lateinit var tvSource: TextView

@@ -1,10 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  浅色主题（ColorOS 流体云浅色档）。
+  深色同名色值在 values-night/colors.xml，页面只引用名字，不写死色值。
+-->
 <resources>
-    <color name="tv_bg">#FF101418</color>
-    <color name="tv_card">#FF1B2228</color>
-    <color name="tv_card_focus">#FF22303A</color>
-    <color name="tv_accent">#FF34C759</color>
-    <color name="tv_text">#FFE8EDF2</color>
-    <color name="tv_text_sub">#FF8A97A5</color>
-    <color name="tv_line">#FF2A3540</color>
+    <!-- 页面底色：偏冷的浅灰，卡片浮在上面才有层次 -->
+    <color name="tv_bg">#FFF2F4F8</color>
+    <!-- 卡片 / 列表项表面 -->
+    <color name="tv_card">#FFFFFFFF</color>
+    <!-- 聚焦、按下时抬起的表面 -->
+    <color name="tv_card_focus">#FFF0F7F2</color>
+    <!-- 弹窗等更高一层的表面 -->
+    <color name="tv_surface">#FFFFFFFF</color>
+    <!-- 品牌绿：浅色底上用更深的绿才够对比 -->
+    <color name="tv_accent">#FF12A150</color>
+    <!-- 绿色淡底：选中态、chip 底 -->
+    <color name="tv_accent_soft">#1F12A150</color>
+    <!-- 绿底上的文字 -->
+    <color name="tv_on_accent">#FFFFFFFF</color>
+    <color name="tv_text">#FF11181F</color>
+    <color name="tv_text_sub">#FF6B7683</color>
+    <!-- 描边 -->
+    <color name="tv_line">#FFE5EAF1</color>
+    <!-- 涟漪 -->
+    <color name="tv_ripple">#14000000</color>
 </resources>

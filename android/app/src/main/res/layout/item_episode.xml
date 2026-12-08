@@ -11,5 +11,5 @@
     android:maxLines="1"
     android:paddingStart="6dp"
     android:paddingEnd="6dp"
-    android:textColor="@color/sel_button_text"
+    android:textColor="@color/sel_focus_text"
     android:textSize="16sp" />

@@ -45,8 +45,13 @@ fun Activity.applyImmersive(force: Boolean = false) {
         window.statusBarColor = getColor(R.color.tv_bg)
         window.navigationBarColor = getColor(R.color.tv_bg)
         WindowCompat.setDecorFitsSystemWindows(window, true)
-        WindowInsetsControllerCompat(window, window.decorView)
-            .show(WindowInsetsCompat.Type.systemBars())
+        // 状态栏 / 导航栏跟着主题走：浅色底用深色图标，深色底用浅色图标，否则图标看不见
+        val dark = AppTheme.isDark(this)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            show(WindowInsetsCompat.Type.systemBars())
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
+        }
         return
     }
     WindowCompat.setDecorFitsSystemWindows(window, false)

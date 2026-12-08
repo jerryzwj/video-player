@@ -7,5 +7,5 @@
     android:clickable="true"
     android:focusable="true"
     android:gravity="center"
-    android:textColor="@color/sel_button_text"
+    android:textColor="@color/sel_focus_text"
     android:textSize="18sp" />

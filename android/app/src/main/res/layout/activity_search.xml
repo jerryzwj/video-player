@@ -45,7 +45,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            android:background="@drawable/sel_button"
+            android:background="@drawable/bg_input"
             android:hint="输入片名关键词"
             android:imeOptions="actionSearch"
             android:inputType="text"

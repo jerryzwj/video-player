@@ -13,7 +13,7 @@ import androidx.recyclerview.widget.RecyclerView
  * 下载页：把 [TvDown] 的队列铺出来，每 0.6 秒刷新一次进度。
  * 每条都能 暂停 / 继续 / 取消；记录落盘，重启 App 后还在这里。
  */
-class DownloadActivity : Activity() {
+class DownloadActivity : ThemedActivity() {
 
     private lateinit var rvDown: RecyclerView
     private lateinit var tvDir: TextView

@@ -1,26 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 分类 chip：胶囊形；选中和焦点都用淡绿底 + 绿描边，不再整块糊成实绿 -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- 焦点：绿底 + 白描边，一眼看出遥控器停在哪 -->
     <item android:state_focused="true">
         <shape android:shape="rectangle">
-            <solid android:color="@color/tv_accent" />
-            <corners android:radius="10dp" />
+            <solid android:color="@color/tv_accent_soft" />
+            <corners android:radius="999dp" />
             <stroke
                 android:width="2dp"
-                android:color="#FFFFFFFF" />
+                android:color="@color/tv_accent" />
         </shape>
     </item>
-    <!-- 选中（当前分类）：同色实底，不带白描边，和焦点区分开 -->
     <item android:state_selected="true">
         <shape android:shape="rectangle">
-            <solid android:color="@color/tv_accent" />
-            <corners android:radius="10dp" />
+            <solid android:color="@color/tv_accent_soft" />
+            <corners android:radius="999dp" />
+            <stroke
+                android:width="1dp"
+                android:color="@color/tv_accent" />
         </shape>
     </item>
     <item>
         <shape android:shape="rectangle">
             <solid android:color="@color/tv_card" />
-            <corners android:radius="10dp" />
+            <corners android:radius="999dp" />
+            <stroke
+                android:width="1dp"
+                android:color="@color/tv_line" />
         </shape>
     </item>
 </selector>

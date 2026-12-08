@@ -18,7 +18,7 @@ import android.widget.TextView
  * 右上「添加」弹窗选：手填单条，或粘贴 GitHub JSON 清单批量导入（只导当前快照，不记订阅地址）。
  * 每条源可点选切换，右侧「修改」改名称/地址，「删除」移除；「测速」测连通与取分类能力。
  */
-class SourcesActivity : Activity() {
+class SourcesActivity : ThemedActivity() {
 
     private lateinit var store: TvStore
     private lateinit var layList: LinearLayout
@@ -246,7 +246,11 @@ class SourcesActivity : Activity() {
         cell.bar.visibility = View.GONE
         val ms = store.speed(url)
         cell.tv.text = SpeedTest.label(ms)
-        cell.tv.setTextColor(SpeedTest.colorOf(ms).toInt())
+        // 没测过不套 SpeedTest 那套硬编码白灰：浅色主题下那是一块白字打在白卡上
+        cell.tv.setTextColor(
+            if (ms == SpeedTest.UNKNOWN) getColor(R.color.tv_text_sub)
+            else SpeedTest.colorOf(ms).toInt()
+        )
     }
 
     private fun testAll() {

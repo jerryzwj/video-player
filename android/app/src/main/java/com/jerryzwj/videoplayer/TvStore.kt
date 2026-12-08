@@ -64,6 +64,13 @@ class TvStore(ctx: Context) {
             sp.edit().putString("ui_mode", v).apply()
         }
 
+    /** 主题：auto / light / dark，见 AppTheme */
+    var themeMode: String
+        get() = sp.getString("theme_mode", AppTheme.AUTO) ?: AppTheme.AUTO
+        set(v) {
+            sp.edit().putString("theme_mode", v).apply()
+        }
+
     /** 下载兜底：分片域名解析不到时，用其它几档 DNS 再试一次（不改手动选的 DNS） */
     var fallbackDns: Boolean
         get() = sp.getBoolean("dns_fallback", false)

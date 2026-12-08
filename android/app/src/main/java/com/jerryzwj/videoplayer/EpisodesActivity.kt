@@ -38,7 +38,7 @@ import androidx.recyclerview.widget.RecyclerView
  * 点一集弹「播放 / 下载」：播放不跳浏览器、不跳第三方 App；下载直接进队列，
  * 队列可以随时追加，正在下的不受影响，进度去「下载」页看。
  */
-class EpisodesActivity : Activity() {
+class EpisodesActivity : ThemedActivity() {
 
     private lateinit var tvTitle: TextView
     private lateinit var tvTip: TextView
@@ -205,6 +205,8 @@ class EpisodesActivity : Activity() {
         }
 
         shelf = Shelf(this)
+        // 手机版布局才有这个按钮（TV 版用遥控器返回键）
+        findViewById<android.widget.TextView?>(R.id.btnBack)?.setOnClickListener { finish() }
         btnFav = findViewById(R.id.btnFav)
         renderFav()
         btnFav.setOnClickListener {
@@ -646,7 +648,10 @@ class EpisodesActivity : Activity() {
     }
 
     private fun renderFav() {
-        btnFav.text = if (ids.isNotEmpty() && shelf.isFav(ids)) "★ 已收藏" else "☆ 收藏"
+        // 只留符号：标题区被海报挤得很窄，写字就被截成省略号
+        val fav = ids.isNotEmpty() && shelf.isFav(ids)
+        btnFav.text = if (fav) "★" else "☆"
+        btnFav.contentDescription = if (fav) "已收藏" else "收藏"
         btnFav.visibility = if (ids.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
     }
 

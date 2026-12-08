@@ -133,13 +133,13 @@ object Dialogs {
     }
 
     /**
-     * 弹窗按钮。[primary] 是真操作（立即更新、确定这类），用绿底深字；
-     * 否则是次操作（稍后、取消、关闭），深底绿字。两种都带圆角底，互相留 12dp 不粘连。
+     * 弹窗按钮。[primary] 是真操作（立即更新、确定这类），用绿底 on-accent 字；
+     * 否则是次操作（稍后、取消、关闭），卡片底绿字。两种都带圆角底，互相留 12dp 不粘连。
      */
     fun btn(a: Activity, text: String, primary: Boolean = false, onClick: () -> Unit): TextView = TextView(a).apply {
         this.text = text
         textSize = 16f
-        setTextColor(a.getColor(if (primary) R.color.tv_bg else R.color.tv_accent))
+        setTextColor(a.getColor(if (primary) R.color.tv_on_accent else R.color.tv_accent))
         gravity = Gravity.CENTER
         setPadding(dp(a, 22), dp(a, 10), dp(a, 22), dp(a, 10))
         background = a.getDrawable(

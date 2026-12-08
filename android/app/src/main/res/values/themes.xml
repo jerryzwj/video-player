@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="TvTheme" parent="@android:style/Theme.Material.NoActionBar">
+    <!--
+      浅色走 Material.Light 作父主题：EditText 的光标、选中手柄、滚动条这些系统画的东西
+      才不会是深色版那一套（白光标在白底上等于看不见）。
+      深色版同名主题在 values-night/themes.xml。
+    -->
+    <style name="TvTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/tv_bg</item>
         <item name="android:colorBackground">@color/tv_bg</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
@@ -9,6 +14,7 @@
         <item name="android:windowActionBar">false</item>
         <item name="android:windowNoTitle">true</item>
         <item name="android:colorAccent">@color/tv_accent</item>
+        <item name="android:windowLightStatusBar">true</item>
     </style>
 
     <style name="TvTheme.Player">
