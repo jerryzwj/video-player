@@ -196,16 +196,21 @@ h2 {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  min-width: 0;
   padding: 10px 14px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--glass-line);
   border-radius: var(--radius-sm);
-  background: var(--bg-2);
+  background: var(--glass-1);
+  box-shadow: var(--glass-hi);
 }
 
 .radio {
   display: flex;
+  align-items: center;
   gap: 12px;
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
   cursor: pointer;
 }
 
@@ -215,6 +220,7 @@ h2 {
   gap: 3px;
   min-width: 0;
   flex: 1;
+  overflow: hidden;
 }
 
 .source-line {
@@ -279,11 +285,13 @@ h2 {
 }
 
 .inp {
-  background: var(--bg-3);
-  border: 1px solid var(--border);
+  background: var(--glass-2);
+  border: 1px solid var(--glass-line);
   border-radius: var(--radius-sm);
-  padding: 9px 12px;
+  padding: 9px 14px;
   color: var(--text);
+  box-shadow: var(--glass-hi);
+  transition: border-color 0.2s, background 0.2s;
   flex: 1;
   min-width: 160px;
 }
@@ -319,7 +327,9 @@ h2 {
 .modal-mask {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.62);
+  background: var(--overlay);
+  backdrop-filter: blur(10px) saturate(130%);
+  -webkit-backdrop-filter: blur(10px) saturate(130%);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -389,3 +399,5 @@ h2 {
   }
 }
 </style>
+
+

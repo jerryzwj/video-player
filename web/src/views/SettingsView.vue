@@ -6,6 +6,7 @@ import { clearHistory, clearAll as clearDownloads } from '../store/downloads'
 import { localStorageBytes, formatSize } from '../store/storage'
 import { idbStats, STORE_CACHE, isPersistent } from '../db'
 import { imageStats, clearImages } from '../db/images'
+import { THEMES, theme, setTheme } from '../store/theme'
 
 const lsBytes = ref(0)
 const cacheStat = ref({ count: 0, bytes: 0 })
@@ -63,6 +64,27 @@ function onClearAll() {
 <template>
   <div class="settings card">
     <div class="setting-head">
+      <h2>外观主题</h2>
+      <span class="hint">液态玻璃 · 绿色强调</span>
+    </div>
+
+    <div class="theme-options">
+      <button
+        v-for="t in THEMES"
+        :key="t.value"
+        class="theme-opt"
+        :class="[t.value, { active: theme.mode === t.value }]"
+        @click="setTheme(t.value)"
+      >
+        <span class="swatch" :class="t.value" aria-hidden="true"></span>
+        <span class="theme-text">
+          <span class="theme-label">{{ t.label }}色主题</span>
+          <span class="hint">{{ t.hint }}</span>
+        </span>
+      </button>
+    </div>
+
+    <div class="setting-head storage-head">
       <h2>本地存储</h2>
       <div class="actions">
         <button class="btn" @click="onClearCache">清除缓存</button>
@@ -153,6 +175,72 @@ function onClearAll() {
   color: var(--danger);
 }
 
+.theme-options {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+}
+
+.theme-opt {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--glass-line);
+  border-radius: var(--radius-sm);
+  background: var(--glass-1);
+  color: var(--text);
+  text-align: left;
+  box-shadow: var(--glass-hi);
+  backdrop-filter: blur(var(--blur)) saturate(160%);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(160%);
+  transition: border-color 0.2s, background 0.2s, transform 0.12s;
+}
+
+.theme-opt:hover {
+  border-color: var(--glass-line-hi);
+  background: var(--glass-2);
+}
+
+.theme-opt.active {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+  box-shadow: inset 0 0 0 1px var(--accent), var(--glass-hi);
+}
+
+.swatch {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.36);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+
+.swatch.dark {
+  background: linear-gradient(150deg, #10161a 0%, #0a0e11 55%, rgba(52, 199, 123, 0.6) 100%);
+}
+
+.swatch.light {
+  background: linear-gradient(150deg, #ffffff 0%, #e6eee8 55%, rgba(18, 161, 80, 0.5) 100%);
+}
+
+.theme-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.theme-label {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.storage-head {
+  border-top: 1px solid var(--glass-line);
+  padding-top: 14px;
+}
 .usage {
   list-style: none;
   margin: 0;
@@ -232,6 +320,9 @@ function onClearAll() {
   .settings {
     padding: 16px 14px;
   }
+  .theme-options {
+    grid-template-columns: 1fr;
+  }
   .actions {
     flex-wrap: wrap;
   }
@@ -244,3 +335,4 @@ function onClearAll() {
   }
 }
 </style>
+

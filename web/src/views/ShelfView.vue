@@ -97,7 +97,7 @@ function remove(item: ShelfItem) {
   justify-content: center;
   font-size: 32px;
   color: var(--text-faint);
-  background: var(--bg-3);
+  background: var(--glass-2);
 }
 
 .shelf-body {
@@ -105,6 +105,7 @@ function remove(item: ShelfItem) {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
 }
 
 .shelf-name {
@@ -118,9 +119,21 @@ function remove(item: ShelfItem) {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* 采集源名过长时单行省略，不再顶破卡片 */
+.shelf-actions .hint {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .remove {
+  flex: none;
   padding: 4px 10px;
   font-size: 12px;
 }
@@ -153,3 +166,5 @@ function remove(item: ShelfItem) {
   }
 }
 </style>
+
+

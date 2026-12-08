@@ -241,6 +241,11 @@ onMounted(() => {
   min-width: 0;
 }
 
+.home-head .hint {
+  flex: none;
+  white-space: nowrap;
+}
+
 .cats {
   display: flex;
   gap: 8px;

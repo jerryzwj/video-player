@@ -4,6 +4,7 @@ import { RouterLink, RouterView } from 'vue-router'
 import DownloadPanel from './components/DownloadPanel.vue'
 import { downloadPanel, activeCount } from './store/downloads'
 import { importFromUrl, REMOTE_LIST_URL } from './store/remoteSources'
+import { theme, toggleTheme } from './store/theme'
 
 const TAP_COUNT = 5
 const TAP_WINDOW = 2000
@@ -64,6 +65,39 @@ async function doImportRemote() {
         <RouterLink to="/settings" class="nav-link" @click="onSettingsTap">设置</RouterLink>
       </nav>
 
+      <button
+        class="theme-btn"
+        :aria-label="theme.mode === 'dark' ? '切换到白色主题' : '切换到黑色主题'"
+        :title="theme.mode === 'dark' ? '白色主题' : '黑色主题'"
+        @click="toggleTheme"
+      >
+        <svg
+          v-if="theme.mode === 'dark'"
+          viewBox="0 0 24 24"
+          width="18"
+          height="18"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+        >
+          <circle cx="12" cy="12" r="4.5" />
+          <path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.2 5.2l1.4 1.4M17.4 17.4l1.4 1.4M18.8 5.2l-1.4 1.4M6.6 17.4l-1.4 1.4" />
+        </svg>
+        <svg
+          v-else
+          viewBox="0 0 24 24"
+          width="18"
+          height="18"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+        >
+          <path d="M20 13.4A8.2 8.2 0 1 1 10.6 4a6.6 6.6 0 0 0 9.4 9.4Z" />
+        </svg>
+      </button>
+
       <button class="btn top-action dl-entry" :aria-label="'下载'" @click="downloadPanel.open = true">
         <svg
           viewBox="0 0 24 24"
@@ -120,9 +154,11 @@ async function doImportRemote() {
   position: sticky;
   top: 0;
   z-index: 20;
-  background: rgba(15, 18, 16, 0.92);
-  border-bottom: 1px solid var(--border);
-  backdrop-filter: blur(8px);
+  background: var(--glass-nav);
+  border-bottom: 1px solid var(--glass-line);
+  backdrop-filter: blur(26px) saturate(180%);
+  -webkit-backdrop-filter: blur(26px) saturate(180%);
+  box-shadow: var(--glass-hi);
 }
 
 .topbar-inner {
@@ -151,23 +187,32 @@ async function doImportRemote() {
 
 .nav-link {
   padding: 8px 14px;
-  border-radius: 10px;
-  border: 0;
-  background: var(--bg-3);
+  border: 1px solid var(--glass-line);
+  border-radius: 999px;
+  background: var(--glass-1);
   color: var(--text-sub);
   white-space: nowrap;
+  box-shadow: var(--glass-hi);
+  transition: background 0.2s, color 0.2s, border-color 0.2s;
+}
+
+.nav-link:hover {
+  border-color: var(--glass-line-hi);
+  color: var(--text);
 }
 
 .nav-link.router-link-active {
-  color: #06130c;
-  background: var(--accent);
+  color: var(--on-accent);
+  background: linear-gradient(180deg, var(--accent) 0%, var(--accent-strong) 100%);
+  border-color: var(--glass-line-hi);
   font-weight: 600;
+  box-shadow: 0 8px 18px var(--accent-bg), var(--glass-hi);
 }
 
 .top-action {
   height: 38px;
-  padding: 0 14px;
-  border-radius: 10px;
+  padding: 0 16px;
+  border-radius: 999px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -180,6 +225,29 @@ async function doImportRemote() {
   margin-left: 8px;
 }
 
+.theme-btn {
+  width: 38px;
+  height: 38px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--glass-line);
+  border-radius: 999px;
+  background: var(--glass-1);
+  color: var(--text-sub);
+  box-shadow: var(--glass-hi);
+  backdrop-filter: blur(var(--blur)) saturate(170%);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(170%);
+  transition: color 0.2s, border-color 0.2s, background 0.2s;
+}
+
+.theme-btn:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+
 .dl-entry {
   position: relative;
 }
@@ -188,8 +256,8 @@ async function doImportRemote() {
   position: absolute;
   top: -6px;
   right: -6px;
-  background: var(--accent);
-  color: #06130c;
+  background: linear-gradient(180deg, var(--accent) 0%, var(--accent-strong) 100%);
+  color: var(--on-accent);
   font-size: 11px;
   font-weight: 600;
   border-radius: 999px;
@@ -213,9 +281,9 @@ async function doImportRemote() {
   left: 50%;
   transform: translateX(-50%);
   z-index: 60;
-  background: var(--bg-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  background: var(--glass-panel);
+  border: 1px solid var(--glass-line);
+  border-radius: 999px;
   padding: 10px 16px;
   font-size: 13px;
   color: var(--text);
@@ -245,18 +313,23 @@ async function doImportRemote() {
     font-size: 13px;
     gap: 5px;
   }
-  .dl-entry {
+  .theme-btn {
     order: 2;
     margin-left: auto;
+    width: 36px;
+    height: 36px;
+  }
+  .dl-entry {
+    order: 3;
     flex-shrink: 0;
   }
   .nav-search {
-    order: 3;
+    order: 4;
     margin-left: 8px;
     flex-shrink: 0;
   }
   .nav {
-    order: 4;
+    order: 5;
     width: 100%;
     margin-left: 0;
     overflow-x: auto;
@@ -274,3 +347,5 @@ async function doImportRemote() {
   }
 }
 </style>
+
+

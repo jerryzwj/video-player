@@ -382,9 +382,9 @@ onUnmounted(destroyPlayer)
 .ep-nav-btn {
   width: 26px;
   height: 26px;
-  border: 1px solid var(--border);
-  background: var(--bg-3);
-  border-radius: var(--radius-sm);
+  border: 1px solid var(--glass-line);
+  background: var(--glass-2);
+  border-radius: 999px;
   color: var(--text-sub);
   display: flex;
   align-items: center;
@@ -413,9 +413,10 @@ onUnmounted(destroyPlayer)
 }
 
 .ep {
-  background: var(--bg-3);
-  border: 1px solid var(--border);
+  background: var(--glass-1);
+  border: 1px solid var(--glass-line);
   border-radius: var(--radius-sm);
+  box-shadow: var(--glass-hi);
   min-height: 44px;
   padding: 6px 4px;
   font-size: 12px;
@@ -433,7 +434,7 @@ onUnmounted(destroyPlayer)
 }
 
 .ep.active {
-  color: #fff;
+  color: var(--on-accent);
   border-color: var(--accent);
   background: var(--accent);
 }
@@ -549,3 +550,4 @@ onUnmounted(destroyPlayer)
   }
 }
 </style>
+

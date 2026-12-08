@@ -211,18 +211,17 @@ export function resumeTask(id: string): void {
   pump()
 }
 
-/** 取消单条：排队中直接移除；下载中中止请求并标记为已取消 */
+/** 删除 / 取消单条：运行中先中止并标记为已取消；其余状态（排队/暂停/完成/失败/已取消）直接移除记录 */
 export function cancelTask(id: string): void {
   const task = downloads.tasks.find((t) => t.id === id)
   if (!task) return
-  if (task.status === 'pending') {
-    downloads.tasks = downloads.tasks.filter((t) => t.id !== id)
-    return
-  }
   if (task.status === 'running') {
     task.abortBy = 'cancel'
     controllers.get(id)?.abort()
+    return
   }
+  downloads.tasks = downloads.tasks.filter((t) => t.id !== id)
+  persistHistory()
 }
 
 /** 取消全部：中止进行中，清空排队 */

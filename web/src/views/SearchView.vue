@@ -168,16 +168,24 @@ function open(item: Drama) {
 
 .search-input {
   flex: 1;
-  background: var(--bg-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 10px 14px;
+  min-width: 0;
+  background: var(--glass-1);
+  border: 1px solid var(--glass-line);
+  border-radius: 999px;
+  padding: 10px 18px;
   color: var(--text);
+  box-shadow: var(--glass-hi);
+  transition: border-color 0.2s, background 0.2s;
 }
 
 .search-input:focus {
   outline: none;
   border-color: var(--accent);
+  background: var(--glass-2);
+}
+
+.search-input::placeholder {
+  color: var(--text-faint);
 }
 
 .history {
@@ -213,3 +221,4 @@ function open(item: Drama) {
   color: var(--danger);
 }
 </style>
+

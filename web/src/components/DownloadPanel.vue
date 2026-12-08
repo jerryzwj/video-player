@@ -107,12 +107,10 @@ function statusText(s: DownloadStatus): string {
                 >
                   {{ t.status === 'paused' ? '继续' : '重试' }}
                 </button>
-                <button
-                  v-if="t.status !== 'done'"
-                  class="dl-cancel"
-                  @click="cancelTask(t.id)"
-                >
-                  {{ t.status === 'pending' ? '取消' : '删除' }}
+                <button class="dl-cancel" @click="cancelTask(t.id)">
+                  {{
+                    t.status === 'running' || t.status === 'pending' ? '取消' : '删除'
+                  }}
                 </button>
               </div>
             </div>
@@ -129,7 +127,9 @@ function statusText(s: DownloadStatus): string {
   position: fixed;
   inset: 0;
   z-index: 50;
-  background: rgba(0, 0, 0, 0.55);
+  background: var(--overlay);
+  backdrop-filter: blur(10px) saturate(130%);
+  -webkit-backdrop-filter: blur(10px) saturate(130%);
   display: flex;
   justify-content: flex-end;
 }
@@ -138,8 +138,11 @@ function statusText(s: DownloadStatus): string {
   width: 380px;
   max-width: 92vw;
   height: 100%;
-  background: var(--bg-2);
-  border-left: 1px solid var(--border);
+  background: var(--glass-panel);
+  border-left: 1px solid var(--glass-line);
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(28px) saturate(170%);
+  -webkit-backdrop-filter: blur(28px) saturate(170%);
   display: flex;
   flex-direction: column;
   animation: slide-in 0.2s ease;
@@ -173,8 +176,8 @@ function statusText(s: DownloadStatus): string {
 }
 
 .dl-badge {
-  background: var(--accent);
-  color: #06130c;
+  background: linear-gradient(180deg, var(--accent) 0%, var(--accent-strong) 100%);
+  color: var(--on-accent);
   border-radius: 999px;
   font-size: 12px;
   font-weight: 600;
@@ -190,9 +193,9 @@ function statusText(s: DownloadStatus): string {
 .dl-close {
   width: 30px;
   height: 30px;
-  border: 1px solid var(--border);
-  background: var(--bg-3);
-  border-radius: var(--radius-sm);
+  border: 1px solid var(--glass-line);
+  background: var(--glass-2);
+  border-radius: 999px;
   color: var(--text-sub);
   font-size: 18px;
   display: flex;
@@ -210,8 +213,8 @@ function statusText(s: DownloadStatus): string {
 }
 
 .dl-item {
-  background: var(--bg-3);
-  border: 1px solid var(--border);
+  background: var(--glass-1);
+  border: 1px solid var(--glass-line);
   border-radius: var(--radius-sm);
   padding: 12px;
 }
@@ -343,10 +346,10 @@ function statusText(s: DownloadStatus): string {
 }
 
 .dl-cancel {
-  border: 1px solid var(--border);
-  background: var(--bg-2);
+  border: 1px solid var(--glass-line);
+  background: var(--glass-2);
   color: var(--text-sub);
-  border-radius: var(--radius-sm);
+  border-radius: 999px;
   font-size: 12px;
   padding: 3px 10px;
 }
@@ -360,7 +363,7 @@ function statusText(s: DownloadStatus): string {
   border: 1px solid var(--accent);
   background: var(--accent-bg);
   color: var(--accent);
-  border-radius: var(--radius-sm);
+  border-radius: 999px;
   font-size: 12px;
   padding: 3px 10px;
 }
@@ -369,5 +372,20 @@ function statusText(s: DownloadStatus): string {
   margin-top: 8px;
   font-size: 12px;
   color: var(--danger);
+}
+
+/* 窄屏：任务名占满一行，进度与操作按钮换到下一行，避免互相挤压 */
+@media (max-width: 480px) {
+  .dl-item-row {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .dl-item-main {
+    flex: 1 1 100%;
+  }
+  .dl-item-right {
+    width: 100%;
+    justify-content: flex-end;
+  }
 }
 </style>
