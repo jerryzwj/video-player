@@ -1,8 +1,8 @@
 {
-  "versionCode": 59,
-  "versionName": "1.1.03",
-  "apkUrl": "https://github.com/jerryzwj/video-player/releases/download/tv-v1.1.03/video-player-androidtv-v1.1.03.apk",
-  "size": 4438331,
-  "md5": "d44e7f1e2d630c25b4dce308241523f9",
-  "notes": "1. 识别不支持关键词检索的采集源，搜索时直接提示该站点不支持搜索，不再逐页翻找\n2. 搜索结果按标题关键词本地校验，过滤服务端宽松匹配带回的无关条目\n3. 修复播放中返回桌面再打开丢失详情页、不能续播的问题\n4. 详情页按钮高度统一对齐；TV 详情左右分栏、播放器常亮"
+  "versionCode": 60,
+  "versionName": "1.1.04",
+  "apkUrl": "https://github.com/jerryzwj/video-player/releases/download/tv-v1.1.04/video-player-androidtv-v1.1.04.apk",
+  "size": 4442589,
+  "md5": "e1bfb32fc4368f6dcf12c15b11b6bbf3",
+  "notes": "1. 接入 ColorOS 17 流体云设计语言（胶囊按钮 / 大圆角卡片 / 描边取代投影），深色、浅色两套主题可在「设置 → 外观主题」切换\n2. 详情页收藏只留 ☆ 图标，修复「分享」被挤成省略号，三个按钮等宽不截断\n3. 修复深色主题搜索框聚焦整块铺绿，改为绿色描边\n4. 详情页新增左上角返回胶囊，封面改圆角\n5. 修正浅色主题下状态栏图标、海报卡文字、测速标签、集数格的对比度"
 }
