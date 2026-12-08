@@ -67,11 +67,14 @@ function onPicError(e: Event) {
   position: absolute;
   right: 6px;
   top: 6px;
-  background: rgba(0, 0, 0, 0.72);
-  color: var(--text);
+  background: none;
+  color: #fff;
   font-size: 12px;
-  border-radius: 6px;
-  padding: 2px 8px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  padding: 0;
+  -webkit-text-stroke: 0.6px rgba(0, 0, 0, 0.32);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9), 0 0 6px rgba(0, 0, 0, 0.62);
 }
 
 .poster-name {
@@ -97,10 +100,10 @@ function onPicError(e: Event) {
     bottom: 6px;
   }
   .poster-remarks {
-    font-size: 10px;
-    right: 4px;
-    top: 4px;
-    padding: 1px 6px;
+    font-size: 11px;
+    right: 5px;
+    top: 5px;
+    padding: 0;
   }
 }
 </style>
