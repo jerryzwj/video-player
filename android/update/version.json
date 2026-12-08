@@ -1,8 +1,8 @@
 {
-  "versionCode": 60,
-  "versionName": "1.1.04",
-  "apkUrl": "https://github.com/jerryzwj/video-player/releases/download/tv-v1.1.04/video-player-androidtv-v1.1.04.apk",
-  "size": 4442589,
-  "md5": "e1bfb32fc4368f6dcf12c15b11b6bbf3",
-  "notes": "1. 接入 ColorOS 17 流体云设计语言（胶囊按钮 / 大圆角卡片 / 描边取代投影），深色、浅色两套主题可在「设置 → 外观主题」切换\n2. 详情页收藏只留 ☆ 图标，修复「分享」被挤成省略号，三个按钮等宽不截断\n3. 修复深色主题搜索框聚焦整块铺绿，改为绿色描边\n4. 详情页新增左上角返回胶囊，封面改圆角\n5. 修正浅色主题下状态栏图标、海报卡文字、测速标签、集数格的对比度"
+  "versionCode": 61,
+  "versionName": "1.1.05",
+  "apkUrl": "https://github.com/jerryzwj/video-player/releases/download/tv-v1.1.05/video-player-androidtv-v1.1.05.apk",
+  "size": 4443461,
+  "md5": "6b6bee558a9a7c8cd665b257f824a551",
+  "notes": "1. 修复播放器快进 / 快退 / 长按 3 倍速时上方提示条看不见：浅色主题下文字还在用页面正文色（近黑），压在深色蒙版上没对比\\n2. 播放器浮层统一改用固定的浅色文字（tv_on_overlay / tv_on_overlay_sub），不再跟页面主题走\\n3. 播放控制条按钮换成浮层专用半透明白胶囊，深浅主题观感一致\\n4. 详情页嵌入式播放条、全屏播放条（含横屏 TV 布局）的剧名、网速、时间、按钮同步修正"
 }
