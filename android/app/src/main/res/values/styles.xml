@@ -39,4 +39,10 @@
         <item name="android:focusable">true</item>
         <item name="android:clickable">true</item>
     </style>
+
+    <!-- 播放器浮层内的按钮：底色是压在视频上的半透明白，文字固定浅色，不跟随页面主题变深 -->
+    <style name="TvCtlBtnOverlay" parent="TvCtlBtn">
+        <item name="android:background">@drawable/bg_ctl_btn_overlay</item>
+        <item name="android:textColor">@color/tv_on_overlay</item>
+    </style>
 </resources>

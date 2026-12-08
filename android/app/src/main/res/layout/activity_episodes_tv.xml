@@ -71,7 +71,7 @@
 
                     <TextView
                         android:id="@+id/btnPlay2"
-                        style="@style/TvCtlBtn"
+                        style="@style/TvCtlBtnOverlay"
                         android:text="播放" />
 
                     <androidx.media3.ui.DefaultTimeBar
@@ -94,12 +94,12 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:maxLines="1"
-                        android:textColor="@color/tv_text_sub"
+                        android:textColor="@color/tv_on_overlay_sub"
                         android:textSize="13sp" />
 
                     <TextView
                         android:id="@+id/btnFull"
-                        style="@style/TvCtlBtn"
+                        style="@style/TvCtlBtnOverlay"
                         android:layout_marginStart="10dp"
                         android:text="全屏" />
                 </LinearLayout>
@@ -291,7 +291,7 @@
             android:paddingTop="10dp"
             android:paddingEnd="22dp"
             android:paddingBottom="10dp"
-            android:textColor="@color/tv_text"
+            android:textColor="@color/tv_on_overlay"
             android:textSize="17sp"
             android:visibility="gone" />
 
@@ -332,7 +332,7 @@
 
             <TextView
                 android:id="@+id/fullBtnPlay"
-                style="@style/TvCtlBtn"
+                style="@style/TvCtlBtnOverlay"
                 android:text="播放" />
 
             <androidx.media3.ui.DefaultTimeBar
@@ -355,12 +355,12 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:maxLines="1"
-                android:textColor="@color/tv_text_sub"
+                android:textColor="@color/tv_on_overlay_sub"
                 android:textSize="13sp" />
 
             <TextView
                 android:id="@+id/fullBtnExit"
-                style="@style/TvCtlBtn"
+                style="@style/TvCtlBtnOverlay"
                 android:layout_marginStart="10dp"
                 android:text="退出全屏" />
         </LinearLayout>

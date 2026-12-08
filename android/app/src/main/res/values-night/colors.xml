@@ -15,4 +15,7 @@
     <color name="tv_text_sub">#FF8D9AA8</color>
     <color name="tv_line">#FF2A3542</color>
     <color name="tv_ripple">#40FFFFFF</color>
+    <!-- 播放器浮层：压在视频上的深色蒙版，两套主题都用同一组浅色字 -->
+    <color name="tv_on_overlay">#FFFFFFFF</color>
+    <color name="tv_on_overlay_sub">#FFD5DCE4</color>
 </resources>

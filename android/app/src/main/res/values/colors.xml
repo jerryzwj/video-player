@@ -24,4 +24,7 @@
     <color name="tv_line">#FFE5EAF1</color>
     <!-- 涟漪 -->
     <color name="tv_ripple">#14000000</color>
+    <!-- 播放器浮层：压在视频上的深色蒙版，两套主题都用同一组浅色字，不跟页面文字色走 -->
+    <color name="tv_on_overlay">#FFFFFFFF</color>
+    <color name="tv_on_overlay_sub">#FFD5DCE4</color>
 </resources>

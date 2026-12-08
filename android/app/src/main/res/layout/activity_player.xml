@@ -45,8 +45,12 @@
         android:layout_height="wrap_content"
         android:layout_gravity="center"
         android:layout_marginTop="86dp"
-        android:textColor="@color/tv_text"
+        android:textColor="@color/tv_on_overlay"
         android:textSize="15sp"
+        android:shadowColor="#CC000000"
+        android:shadowDx="0"
+        android:shadowDy="1"
+        android:shadowRadius="4"
         android:visibility="gone" />
 
     <TextView
@@ -75,8 +79,9 @@
         android:paddingTop="10dp"
         android:paddingEnd="22dp"
         android:paddingBottom="10dp"
-        android:textColor="@color/tv_text"
+        android:textColor="@color/tv_on_overlay"
         android:textSize="17sp"
+        android:textStyle="bold"
         android:visibility="gone" />
 
     <!-- 自绘控制条：窄屏竖屏也放得下 —— 剧名+网速、进度条、时间 + 上集/播放暂停/下集/选集 -->
@@ -109,7 +114,7 @@
                 android:layout_weight="1"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:textColor="@color/tv_text"
+                android:textColor="@color/tv_on_overlay"
                 android:textSize="16sp" />
 
             <TextView
@@ -117,7 +122,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="10dp"
-                android:textColor="@color/tv_text_sub"
+                android:textColor="@color/tv_on_overlay_sub"
                 android:textSize="13sp" />
         </LinearLayout>
 
@@ -141,7 +146,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
             android:maxLines="1"
-            android:textColor="@color/tv_text_sub"
+            android:textColor="@color/tv_on_overlay_sub"
             android:textSize="13sp" />
 
         <!-- 按钮单独一行：上集 / 播放暂停 / 下集 / 选集，窄屏均分整行，每颗都够大 -->
@@ -155,22 +160,22 @@
 
             <TextView
                 android:id="@+id/btnPrev"
-                style="@style/TvCtlBtn"
+                style="@style/TvCtlBtnOverlay"
                 android:text="上集" />
 
             <TextView
                 android:id="@+id/btnPlay"
-                style="@style/TvCtlBtn"
+                style="@style/TvCtlBtnOverlay"
                 android:text="暂停" />
 
             <TextView
                 android:id="@+id/btnNext"
-                style="@style/TvCtlBtn"
+                style="@style/TvCtlBtnOverlay"
                 android:text="下集" />
 
             <TextView
                 android:id="@+id/btnList"
-                style="@style/TvCtlBtn"
+                style="@style/TvCtlBtnOverlay"
                 android:text="选集" />
         </LinearLayout>
     </LinearLayout>
