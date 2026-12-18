@@ -175,6 +175,8 @@ class EpisodesActivity : ThemedActivity() {
         tvMeta = findViewById(R.id.tvMeta)
         tvActors = findViewById(R.id.tvActors)
         tvIntro = findViewById(R.id.tvIntro)
+        // 分栏大屏的信息区是独立滚动的，展开全文后把它滚到可视位置；手机上外层本身就是 NestedScrollView
+        val svInfo = findViewById<android.widget.ScrollView>(R.id.svInfo)
         tvIntro.setOnClickListener {
             if (introFull.isEmpty()) return@setOnClickListener
             introExpanded = !introExpanded
@@ -182,8 +184,17 @@ class EpisodesActivity : ThemedActivity() {
                 tvIntro.maxLines = 1000
                 tvIntro.ellipsize = null
             } else {
-                tvIntro.maxLines = 2
+                tvIntro.maxLines = introCollapsedLines()
                 tvIntro.ellipsize = TextUtils.TruncateAt.END
+            }
+            // 展开后只滚动「刚好够看到简介末尾」的量，别把标题、封面顶出屏幕
+            svInfo?.post {
+                val overflow = tvIntro.bottom + dp(8) - svInfo.height
+                if (overflow > 0) {
+                    svInfo.smoothScrollTo(0, svInfo.scrollY + overflow)
+                } else if (!introExpanded) {
+                    svInfo.smoothScrollTo(0, 0)
+                }
             }
         }
 
@@ -200,8 +211,9 @@ class EpisodesActivity : ThemedActivity() {
             ivCover.layoutParams = ivCover.layoutParams.apply { width = dp(82); height = dp(112) }
             tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
         } else {
-            ivCover.layoutParams = ivCover.layoutParams.apply { width = dp(96); height = dp(132) }
-            tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+            ivCover.layoutParams = ivCover.layoutParams.apply { width = dp(72); height = dp(100) }
+            tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
+            fitPlayerHeight()
         }
         if (pic.isNotEmpty()) {
             // 封面走同一套内存 + 磁盘缓存，回来不再重新下载
@@ -680,11 +692,14 @@ class EpisodesActivity : ThemedActivity() {
             return
         }
         introExpanded = false
-        tvIntro.maxLines = 2
+        tvIntro.maxLines = introCollapsedLines()
         tvIntro.ellipsize = TextUtils.TruncateAt.END
         tvIntro.text = d.intro
         tvIntro.visibility = android.view.View.VISIBLE
     }
+
+    /** 收起时的行数：分栏大屏给 3 行，手机竖屏 2 行；点开都变成全文，靠外层滚动看全 */
+    private fun introCollapsedLines(): Int = if (UiMode.isPhoneNow(this)) 2 else 2
 
     private fun renderFav() {
         // 只留符号：标题区被海报挤得很窄，写字就被截成省略号
@@ -692,6 +707,44 @@ class EpisodesActivity : ThemedActivity() {
         btnFav.text = if (fav) "★" else "☆"
         btnFav.contentDescription = if (fav) "已收藏" else "收藏"
         btnFav.visibility = if (ids.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
+    }
+
+    /**
+     * 横屏分栏里播放框的高度：最多占左栏 62%，并且必须给信息区留出「封面到简介（收起两行）」的位置。
+     *
+     * 宽度保持铺满左栏：控制条（播放 / 进度 / 倍速 / 全屏）是按整栏宽度排的，
+     * 把框收窄成 16:9 会让「全屏」被框边裁掉，所以只压高度、由 PlayerView 自己按 fit 居中留黑边。
+     * 电视 16:9 屏幕上这个高度基本就是 16:9，横屏比例极端的手机（20:9）才会有左右黑边。
+     *
+     * 用 OnGlobalLayout 而不是一次性 post：分屏 / 旋转 / 换主题后系统会重新量一次，
+     * 只在第一次量到的尺寸上算会把框按错误基准定死（曾算出 511×287 的怪尺寸）。
+     * 尺寸没变化时直接返回，避免反复 requestLayout 死循环。
+     */
+    private fun fitPlayerHeight() {
+        val left = findViewById<android.view.View>(R.id.layLeft) ?: return
+        val box = findViewById<android.view.View>(R.id.playerBox) ?: return
+        val content = findViewById<android.view.View>(R.id.layContent) ?: return
+        val intro = findViewById<android.view.View>(R.id.tvIntro) ?: return
+        left.viewTreeObserver.addOnGlobalLayoutListener {
+            val colW = left.width
+            val colH = left.height
+            if (colW <= 0 || colH <= 0) return@addOnGlobalLayoutListener
+            // 信息区至少要放得下「封面 / 标题 / 简介（收起两行）」
+            val need = if (intro.visibility == android.view.View.VISIBLE && intro.top > 0) {
+                intro.top + intro.height
+            } else {
+                content.height
+            }
+            val budget = colH - need - dp(10) - dp(20)
+            val minH = dp(150)
+            val cap = (colH * 0.62f).toInt()
+            val h = budget.coerceAtLeast(minH).coerceAtMost(maxOf(cap, minH)).coerceAtLeast(dp(130))
+            val lp = box.layoutParams
+            if (lp.width == colW && lp.height == h) return@addOnGlobalLayoutListener
+            lp.width = colW
+            lp.height = h
+            box.layoutParams = lp
+        }
     }
 
     private fun epsSpan(): Int {
