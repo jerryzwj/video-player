@@ -62,6 +62,10 @@ class PlayerActivity : ThemedActivity() {
     private var ids = ""
     private var pic = ""
 
+    /** 右上角投屏按钮（协议层在 Dlna，交互在 CastHelper） */
+    private lateinit var btnCast: TextView
+    private lateinit var cast: CastHelper
+
     /** 整部剧的集数：[0]=名称 [1]=地址 */
     private var eps: List<Pair<String, String>> = emptyList()
     private var curIdx = 0
@@ -102,6 +106,8 @@ class PlayerActivity : ThemedActivity() {
             NetSpeed.sample()
             refreshCtl()
             refreshSpeed()
+            // 投屏中顺手把电视那边的进度同步回来
+            cast.poll()
             // 每 5 秒把播放位置落到历史里，退出 / 断电都能接着看
             val now = SystemClock.elapsedRealtime()
             if (now - lastSaveAt >= 5000L) {
@@ -134,6 +140,19 @@ class PlayerActivity : ThemedActivity() {
         btnNext = findViewById(R.id.btnNext)
         btnList = findViewById(R.id.btnList)
         btnSpeed = findViewById(R.id.btnSpeed)
+        btnCast = findViewById(R.id.btnCast)
+        cast = CastHelper(this, btnCast) {
+            val e = eps.getOrNull(curIdx)
+            if (e == null) null else (e.second to (if (dramaTitle.isEmpty()) e.first else "$dramaTitle · ${e.first}"))
+        }
+        cast.onPauseLocal = { player?.pause() }
+        cast.onResumeLocal = { at ->
+            player?.seekTo(at)
+            player?.play()
+        }
+        cast.onChange = { refreshCtl() }
+        cast.onFlash = { flash(it) }
+        btnCast.setOnClickListener { cast.click() }
 
         store = TvStore(this)
         userSpeed = store.playSpeed
@@ -164,7 +183,9 @@ class PlayerActivity : ThemedActivity() {
 
             override fun onScrubStop(timeBar: TimeBar, position: Long, canceled: Boolean) {
                 scrubbing = false
-                if (!canceled) player?.seekTo(position)
+                if (!canceled) {
+                    if (cast.isActive) cast.seek(position) else player?.seekTo(position)
+                }
                 scheduleHide()
             }
         })
@@ -195,6 +216,12 @@ class PlayerActivity : ThemedActivity() {
         fitButtonsToScreen()
 
         btnPlay.setOnClickListener {
+            if (cast.isActive) {
+                // 投屏中：这颗按钮控制的是电视
+                cast.toggle()
+                scheduleHide()
+                return@setOnClickListener
+            }
             val p = player ?: return@setOnClickListener
             if (p.isPlaying) p.pause() else p.play()
             refreshCtl()
@@ -389,6 +416,8 @@ class PlayerActivity : ThemedActivity() {
      *  - 轻点一下 → 控制条显隐。
      */
     private fun onPlayTouch(ev: MotionEvent): Boolean {
+        // 投屏中手势只管电视：滑动换进度、轻点收放控制条，长按加速就不做了
+        if (cast.isActive) return onCastTouch(ev)
         val p = player
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -453,6 +482,43 @@ class PlayerActivity : ThemedActivity() {
         return true
     }
 
+    /** 投屏中的手势：左右滑 = 电视换进度，轻点 = 收放控制条 */
+    private fun onCastTouch(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                touchX0 = ev.x
+                touchY0 = ev.y
+                touchBase = cast.positionMs
+                dragging = false
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                val dx = ev.x - touchX0
+                val dy = ev.y - touchY0
+                if (Math.abs(dx) > dp(20) && Math.abs(dx) > Math.abs(dy) * 1.5f) {
+                    dragging = true
+                    val w = playerView.width.takeIf { it > 0 } ?: 1
+                    val shift = (dx / w) * SPAN_MS
+                    val upTo = if (cast.durationMs > 0) cast.durationMs else Long.MAX_VALUE
+                    seekPreview = (touchBase + shift.toLong()).coerceIn(0L, upTo)
+                    val arrow = if (shift >= 0) "快进 " else "快退 "
+                    showHud(arrow + fmt(Math.abs(shift.toLong())) + "  →  " + fmt(seekPreview), autoHide = false)
+                }
+            }
+
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (dragging) {
+                    cast.seek(seekPreview)
+                    showHud("电视已跳到 " + fmt(seekPreview), autoHide = true)
+                } else if (ev.actionMasked == MotionEvent.ACTION_UP) {
+                    toggleCtl()
+                }
+                dragging = false
+            }
+        }
+        return true
+    }
+
     /** 手势用的浮动提示，autoHide=false 时由后续手势覆盖或松手时收起 */
     private fun showHud(msg: String, autoHide: Boolean = true) {
         hudRun?.let { ui.removeCallbacks(it) }
@@ -466,12 +532,20 @@ class PlayerActivity : ThemedActivity() {
     }
 
     /** 播当前索引这一集（换集也走这里） */
-    private fun playIndex(i: Int, first: Boolean = false) {        val e = eps.getOrNull(i) ?: return
+    private fun playIndex(i: Int, first: Boolean = false) {
+        val e = eps.getOrNull(i) ?: return
         curIdx = i
         val title = if (dramaTitle.isEmpty()) e.first else "$dramaTitle · ${e.first}"
-        val meta = MediaMetadata.Builder().setTitle(title).build()
         tvName.text = title
         addHistory(e.second, e.first)
+
+        // 投屏中换集：新地址推给电视播，本机画面和播放器都不动
+        if (cast.switchTo(e.second, title)) {
+            if (!first) showCtl()
+            return
+        }
+
+        val meta = MediaMetadata.Builder().setTitle(title).build()
 
         playRetries = 0
         NetSpeed.reset()
@@ -538,6 +612,16 @@ class PlayerActivity : ThemedActivity() {
     /** 把当前播放位置落到历史里，断点续看就靠它 */
     private fun saveProgress() {
         try {
+            // 投屏中播的是电视，进度以电视为准
+            if (cast.isActive) {
+                if (cast.positionMs > 0 && eps.isNotEmpty()) {
+                    shelf.saveProgress(
+                        ids, eps[curIdx].first, eps[curIdx].second,
+                        cast.positionMs, cast.durationMs
+                    )
+                }
+                return
+            }
             val p = player ?: return
             if (eps.isEmpty()) return
             val pos = p.currentPosition
@@ -550,6 +634,12 @@ class PlayerActivity : ThemedActivity() {
     }
 
     private fun seekBy(deltaMs: Long) {
+        if (cast.isActive) {
+            val upTo = if (cast.durationMs > 0) cast.durationMs else Long.MAX_VALUE
+            cast.seek((cast.positionMs + deltaMs).coerceIn(0L, upTo))
+            scheduleHide()
+            return
+        }
         val p = player ?: return
         val dur = p.duration
         val upper = if (dur > 0) dur else Long.MAX_VALUE
@@ -567,6 +657,22 @@ class PlayerActivity : ThemedActivity() {
     }
 
     private fun refreshCtl() {
+        if (cast.isActive) {
+            // 投屏中：进度、时长、播放状态全来自电视那边
+            if (cast.durationMs > 0) {
+                timeBar.setDuration(cast.durationMs)
+                if (!scrubbing) {
+                    timeBar.setPosition(cast.positionMs.coerceAtMost(cast.durationMs))
+                    tvTime.text = fmt(cast.positionMs) + "/" + fmt(cast.durationMs)
+                }
+            } else {
+                tvTime.text = "--:--/--:--"
+            }
+            timeBar.setBufferedPosition(0L)
+            btnPlay.text = if (cast.playing) "暂停" else "播放"
+            btnSpeed.text = Playback.speedLabel(userSpeed)
+            return
+        }
         val p = player ?: return
         val dur = p.duration
         if (dur > 0) {
@@ -716,7 +822,8 @@ class PlayerActivity : ThemedActivity() {
         syncKeepAwake()
         ui.post(tick)
         // 进后台前在播的，回来接着播；本来就是手动暂停的，不强行拉起
-        if (wasPlaying) player?.play()
+        // 投屏中则不拉本机播放器，否则手机和电视两边同时出声
+        if (wasPlaying && !cast.isActive) player?.play()
     }
 
     override fun onPause() {
@@ -740,6 +847,8 @@ class PlayerActivity : ThemedActivity() {
 
     override fun onDestroy() {
         saveProgress()
+        // 退出播放页就把电视那边停掉，不然它会一直放着没人管
+        cast.stopSilently()
         ui.removeCallbacks(tick)
         ui.removeCallbacks(hideCtl)
         player?.release()

@@ -71,6 +71,18 @@
                     android:textSize="15sp"
                     android:visibility="gone" />
 
+                <!-- 右上角投屏：投出去之后这颗变成「切回本机」 -->
+                <TextView
+                    android:id="@+id/btnCast"
+                    style="@style/TvCtlBtnOverlay"
+                    android:layout_gravity="top|end"
+                    android:layout_marginTop="10dp"
+                    android:layout_marginEnd="10dp"
+                    android:paddingStart="11dp"
+                    android:paddingEnd="11dp"
+                    android:text="投屏"
+                    android:textSize="13sp" />
+
                 <!-- 底部精简控制条：播放暂停 / 进度条 / 时间 / 全屏 -->
                 <LinearLayout
                     android:id="@+id/layCtl2"
@@ -301,6 +313,15 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             app:resize_mode="fit" />
+
+        <!-- 全屏时右上角同样能投屏 / 切回本机 -->
+        <TextView
+            android:id="@+id/fullBtnCast"
+            style="@style/TvCtlBtnOverlay"
+            android:layout_gravity="top|end"
+            android:layout_marginTop="20dp"
+            android:layout_marginEnd="24dp"
+            android:text="投屏" />
 
         <TextView
             android:id="@+id/fullHud"

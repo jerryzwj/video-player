@@ -229,6 +229,33 @@ Release 的 `version.json` 资产（给 latest 直链读）；仓库目录内不
 <img src="../docs/images/tv-intro.jpg" width="420" alt="遥控器聚焦简介并按 OK 展开全文">
 </p>
 
+## 投屏到电视（DLNA）
+
+播放器右上角常驻一颗「投屏」按钮（内嵌框和全屏覆盖层各一颗，共用同一份会话），把当前这一集的**直链**
+交给电视，让电视自己去拉流——视频一个字节都不走手机，所以手机和电视必须在同一个局域网，且电视能直接
+访问这个直链。协议手写在 `Dlna.kt`，没有引第三方 UPnP 库：
+
+1. **发现**：每个非回环 IPv4 网卡各开一个 socket，向 `239.255.255.250:1900` 发 SSDP `M-SEARCH`
+   （`ST: urn:schemas-upnp-org:device:MediaRenderer:1`），同一网卡发两次防丢包，2.6 秒收包窗口；
+2. **描述**：读设备 `desc.xml`，取 `friendlyName` 和 AVTransport 服务的 `controlURL`；
+3. **控制**：对 `controlURL` POST SOAP——`SetAVTransportURI`（带 DIDL-Lite 元数据，按后缀猜 mime：m3u8 →
+   `application/vnd.apple.mpegurl`、ts → `video/mp2t`、mkv → `video/x-matroska`、其余 mp4）+ `Play`。
+
+搜不到设备时给「手动输入 IP」兜底：先单播 M-SEARCH 到这台机器，收不到就直接按 `IP:端口` 试读
+`/desc.xml`、`/description.xml`、`/rootDesc.xml`、`/`（不写端口试 80 / 49152 / 8080）。路由器开了 AP 隔离、
+或电视自己屏蔽了组播，都只能走这条路。
+
+投屏期间两套控制条（内嵌 / 全屏）都改成显示**电视那边**的时间和播放状态：每 900ms 发一次
+`GetTransportInfo` + `GetPositionInfo`（上一次没回来就跳过这轮，过期回包直接丢弃）。点播放/暂停、拖进度
+发的都是电视的命令；换集则把新地址重新 `SetAVTransportURI` 推过去，本机播放器不动；存进度也以电视的
+位置为准。点「切回本机」会发 `Stop`，并把电视那边的进度接回本机继续播；直接退出详情页则静默 `Stop`，
+不留电视在后台独自播放。
+
+<img src="../docs/images/cast-detail.jpg" width="380" alt="投屏中：右上角变「切回本机」，进度显示电视那边的时间">
+
+**限制**：投的是在线直链，本地下载好的文件（`content://`）投不了；部分电视不吃 m3u8、或者要 Referer/UA
+才能拉流，这两种情况会失败并给出提示。真机电视兼容性只在虚拟渲染器上验过协议格式。
+
 ## 全屏与列数
 
 

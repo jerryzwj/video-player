@@ -88,6 +88,11 @@ class EpisodesActivity : ThemedActivity() {
     private lateinit var timeBar2: DefaultTimeBar
     private lateinit var tvTime2: TextView
 
+    /** 投屏：内嵌和全屏各有一颗按钮，共用一份会话 */
+    private lateinit var btnCast: TextView
+    private lateinit var fullBtnCast: TextView
+    private lateinit var cast: CastHelper
+
     // —— 同页全屏覆盖层（复用同一个 ExoPlayer，不新开页面、不重新拉流） ——
     private lateinit var fullPlayerView: PlayerView
     private lateinit var fullOverlay: FrameLayout
@@ -137,6 +142,7 @@ class EpisodesActivity : ThemedActivity() {
         override fun run() {
             if (isFinishing || isDestroyed) return
             refreshCtl2()
+            if (::cast.isInitialized) cast.poll()
             val now = SystemClock.elapsedRealtime()
             if (now - lastSaveAt >= 5000L) {
                 lastSaveAt = now
@@ -266,17 +272,38 @@ class EpisodesActivity : ThemedActivity() {
             }
             override fun onScrubStop(timeBar: TimeBar, position: Long, canceled: Boolean) {
                 scrubbing2 = false
-                if (!canceled) player?.seekTo(position)
+                if (!canceled) {
+                    if (cast.isActive) cast.seek(position) else player?.seekTo(position)
+                }
                 showInlineCtl()
             }
         })
 
         btnPlay2.setOnClickListener {
+            if (cast.isActive) {
+                cast.toggle()
+                return@setOnClickListener
+            }
             val p = player ?: return@setOnClickListener
             if (p.isPlaying) p.pause() else p.play()
         }
         btnFull.setOnClickListener { enterFullscreen() }
         btnSpeed2.setOnClickListener { showSpeed() }
+
+        // —— 投屏：把当前这一集的直链交给电视，本机暂停 ——
+        btnCast = findViewById(R.id.btnCast)
+        cast = CastHelper(this, btnCast) {
+            val ep = curEps.getOrNull(curPlayIdx)
+            if (ep == null) null else (ep.url to (if (title.isEmpty()) ep.name else "$title · ${ep.name}"))
+        }
+        cast.onPauseLocal = { player?.pause() }
+        cast.onResumeLocal = { at ->
+            player?.seekTo(at)
+            player?.play()
+        }
+        cast.onChange = { refreshCtl2() }
+        cast.onFlash = { castNote(it) }
+        btnCast.setOnClickListener { cast.click() }
         findViewById<TextView>(R.id.btnShare).setOnClickListener { shareCurrent() }
 
         // —— 全屏覆盖层控件（与内嵌共用同一播放器、同一进度状态） ——
@@ -300,17 +327,25 @@ class EpisodesActivity : ThemedActivity() {
             }
             override fun onScrubStop(timeBar: TimeBar, position: Long, canceled: Boolean) {
                 scrubbing2 = false
-                if (!canceled) player?.seekTo(position)
+                if (!canceled) {
+                    if (cast.isActive) cast.seek(position) else player?.seekTo(position)
+                }
                 showFullCtl()
             }
         })
 
         fullBtnPlay.setOnClickListener {
+            if (cast.isActive) {
+                cast.toggle()
+                return@setOnClickListener
+            }
             val p = player ?: return@setOnClickListener
             if (p.isPlaying) p.pause() else p.play()
         }
         fullBtnExit.setOnClickListener { exitFullscreen() }
         fullBtnSpeed.setOnClickListener { showSpeed() }
+        fullBtnCast = findViewById(R.id.fullBtnCast)
+        fullBtnCast.setOnClickListener { cast.click() }
         fullHud = findViewById(R.id.fullHud)
         fullPlayerView.setOnTouchListener { _, ev -> onFullTouch(ev) }
 
@@ -531,6 +566,34 @@ class EpisodesActivity : ThemedActivity() {
     }
 
     private fun refreshCtl2() {
+        if (cast.isActive) {
+            // 投屏中：两颗控制条都显示电视那边的时间与播放状态
+            val dur = cast.durationMs
+            if (dur > 0) {
+                timeBar2.setDuration(dur)
+                fullTimeBar.setDuration(dur)
+                if (!scrubbing2) {
+                    val pos = cast.positionMs.coerceAtMost(dur)
+                    timeBar2.setPosition(pos)
+                    fullTimeBar.setPosition(pos)
+                    val t = fmt(cast.positionMs) + "/" + fmt(dur)
+                    tvTime2.text = t
+                    fullTvTime.text = t
+                }
+            } else {
+                tvTime2.text = "--:--/--:--"
+                fullTvTime.text = "--:--/--:--"
+            }
+            timeBar2.setBufferedPosition(0L)
+            fullTimeBar.setBufferedPosition(0L)
+            val castText = if (cast.playing) "暂停" else "播放"
+            btnPlay2.text = castText
+            fullBtnPlay.text = castText
+            val speedText0 = Playback.speedLabel(userSpeed)
+            btnSpeed2.text = speedText0
+            fullBtnSpeed.text = speedText0
+            return
+        }
         val p = player ?: return
         val dur = p.duration
         if (dur > 0) {
@@ -600,13 +663,32 @@ class EpisodesActivity : ThemedActivity() {
 
     private fun saveProgress2() {
         try {
-            val p = player ?: return
             val ep = curEps.getOrNull(curPlayIdx) ?: return
+            // 投屏中播的是电视，进度以电视为准
+            if (cast.isActive) {
+                if (cast.positionMs > 0) {
+                    shelf.saveProgress(ids, ep.name, ep.url, cast.positionMs, cast.durationMs)
+                }
+                return
+            }
+            val p = player ?: return
             val pos = p.currentPosition
             if (pos <= 0) return
             shelf.saveProgress(ids, ep.name, ep.url, pos, if (p.duration > 0) p.duration else 0L)
         } catch (e: Exception) {
             // 存进度失败不影响播放
+        }
+    }
+
+    /** 投屏相关的提示：内嵌时落在剧名下方的提示行，全屏时用浮层提示 */
+    private fun castNote(msg: String) {
+        tvTip.text = msg
+        if (isFullscreen) {
+            fullHud.text = msg
+            fullHud.visibility = View.VISIBLE
+            ui.postDelayed({
+                if (!isFinishing && !isDestroyed) fullHud.visibility = View.GONE
+            }, 2200)
         }
     }
 
@@ -659,6 +741,8 @@ class EpisodesActivity : ThemedActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        // 退出详情页就把电视那边停掉，不然它会一直放着没人管
+        if (::cast.isInitialized) cast.stopSilently()
         ui.removeCallbacks(tick2)
         inlineHide?.let { ui.removeCallbacks(it) }
         fullHide?.let { ui.removeCallbacks(it) }
@@ -851,6 +935,12 @@ class EpisodesActivity : ThemedActivity() {
     private fun playEp(idx: Int) {
         val ep = curEps.getOrNull(idx) ?: return
         curPlayIdx = idx
+        (rvEpisodes.adapter as? EpisodeAdapter)?.setCurrent(idx)
+        // 投屏中换集：新地址推给电视，本机播放器不动
+        if (cast.switchTo(ep.url, if (title.isEmpty()) ep.name else "$title · ${ep.name}")) {
+            addHistory(ep)
+            return
+        }
         val p = player ?: return
         pendingSeek = try {
             shelf.progressOf(ids, ep.name)
@@ -864,7 +954,6 @@ class EpisodesActivity : ThemedActivity() {
         p.prepare()
         p.playWhenReady = true
         addHistory(ep)
-        (rvEpisodes.adapter as? EpisodeAdapter)?.setCurrent(idx)
     }
 
     /** 进入同页全屏：把当前播放器从内嵌框解绑、绑到覆盖层，缓冲 / 进度 / 播放状态全部保留，不重新拉流 */
