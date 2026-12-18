@@ -1,11 +1,13 @@
 package com.jerryzwj.videoplayer
 
 import android.app.Activity
+import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.View
 import android.widget.TextView
+import android.widget.Toast
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 
@@ -21,7 +23,9 @@ class DownloadActivity : ThemedActivity() {
     private val adapter = DownAdapter(
         onPause = { t -> TvDown.pause(this, t); refresh() },
         onResume = { t -> TvDown.resume(this, t); refresh() },
-        onCancel = { t -> TvDown.cancel(this, t); refresh() }
+        onCancel = { t -> TvDown.cancel(this, t); refresh() },
+        onPlay = { t -> play(t) },
+        onDelete = { t -> askDelete(t) }
     )
     private val ui = Handler(Looper.getMainLooper())
 
@@ -63,6 +67,44 @@ class DownloadActivity : ThemedActivity() {
     override fun onPause() {
         super.onPause()
         ui.removeCallbacks(tick)
+    }
+
+    /**
+     * 点已下载的条目 → 拿 SAF 里的本地文件直接播，不走网络。
+     * 文件被系统或别的 App 删了就给提示，不白屏。
+     */
+    private fun play(t: TvDown.Task) {
+        val uri = SafDir.find(this, t.fileName)
+        if (uri == null) {
+            Toast.makeText(this, "本地文件找不到了，可能已被删除，删掉这条记录重新下载", Toast.LENGTH_LONG).show()
+            return
+        }
+        startActivity(
+            Intent(this, PlayerActivity::class.java)
+                .putExtra("url", uri.toString())
+                .putExtra("ep", t.name)
+                .putExtra("name", t.title.ifEmpty { t.name })
+        )
+    }
+
+    /** 删记录前问一句：本地文件删不删 */
+    private fun askDelete(t: TvDown.Task) {
+        Dialogs.list(
+            this,
+            "删除下载记录\n" + t.label,
+            listOf("只删记录（保留本地文件）", "记录和本地文件一起删"),
+            -1,
+            "取消",
+            onPick = { i ->
+                TvDown.remove(this, t, i == 1)
+                refresh()
+                Toast.makeText(
+                    this,
+                    if (i == 1) "记录和本地文件已删除" else "记录已删除，文件还在",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        )
     }
 
     private fun refresh() {

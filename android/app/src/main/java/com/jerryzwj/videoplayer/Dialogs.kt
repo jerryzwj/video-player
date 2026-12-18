@@ -102,8 +102,15 @@ object Dialogs {
             }
             rowsBox.addView(row)
         }
-        // 行少的时候让弹窗自适应高度，行多（DNS 六档）才给固定上限并滚动
-        val maxH = (a.resources.displayMetrics.heightPixels * 0.5f).toInt()
+        // 行少的时候让弹窗自适应高度，行多（DNS 六档、倍速七档）才给上限并滚动。
+        // 上限按当前窗口实际高度算：横屏全屏时屏幕只有 1080 高，用竖屏的 displayMetrics 会撑出屏幕。
+        val winH = try {
+            a.window.decorView.height
+        } catch (e: Exception) {
+            0
+        }
+        val availH = if (winH > 0) winH else a.resources.displayMetrics.heightPixels
+        val maxH = (availH * 0.72f).toInt()
         box.addView(ScrollView(a).apply {
             isFillViewport = false
             addView(rowsBox)

@@ -51,6 +51,7 @@ class SettingsActivity : ThemedActivity() {
         val dir = SafDir.label(this)
         addRow("界面模式　" + UiMode.label(store.uiMode)) { showUiMode() }
         addRow("外观主题　" + AppTheme.label(store.themeMode)) { showTheme() }
+        addRow("播放缓冲　" + Playback.bufferShort(store.bufferMode)) { showBuffer() }
         addRow("采集源　" + sourceSummary()) { openSources() }
         addRow("下载保存目录　" + (if (dir.isEmpty()) "未选择" else dir)) { pickDir() }
         addRow("检查更新　" + name) { UpdateFlow.check(this, manual = true) { msg -> tip(msg) } }
@@ -140,6 +141,24 @@ class SettingsActivity : ThemedActivity() {
                     tip("已切到 " + AppTheme.label(mode))
                     recreate()
                 }
+            }
+        )
+    }
+
+    /** 播放缓冲档位：缓冲时长 + 内存池一起变，下次打开播放器生效 */
+    private fun showBuffer() {
+        val modes = Playback.BUFFER_MODES
+        val idx = modes.indexOf(store.bufferMode).coerceAtLeast(0)
+        Dialogs.list(
+            this,
+            "播放缓冲（当前：" + Playback.bufferShort(store.bufferMode) + "）\n缓冲越大越抗卡顿，也越占内存",
+            modes.map { Playback.bufferLabel(it) },
+            idx,
+            "取消",
+            onPick = { i ->
+                val mode = modes[i]
+                store.bufferMode = mode
+                tip("缓冲已设为 " + Playback.bufferLabel(mode) + "，重新打开播放器生效")
             }
         )
     }

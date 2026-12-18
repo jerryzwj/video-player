@@ -1,8 +1,8 @@
 {
-  "versionCode": 61,
-  "versionName": "1.1.05",
-  "apkUrl": "https://github.com/jerryzwj/video-player/releases/download/tv-v1.1.05/video-player-androidtv-v1.1.05.apk",
-  "size": 4443461,
-  "md5": "6b6bee558a9a7c8cd665b257f824a551",
-  "notes": "1. 修复播放器快进 / 快退 / 长按 3 倍速时上方提示条看不见：浅色主题下文字还在用页面正文色（近黑），压在深色蒙版上没对比\\n2. 播放器浮层统一改用固定的浅色文字（tv_on_overlay / tv_on_overlay_sub），不再跟页面主题走\\n3. 播放控制条按钮换成浮层专用半透明白胶囊，深浅主题观感一致\\n4. 详情页嵌入式播放条、全屏播放条（含横屏 TV 布局）的剧名、网速、时间、按钮同步修正"
+  "versionCode": 62,
+  "versionName": "1.1.06",
+  "apkUrl": "https://github.com/jerryzwj/video-player/releases/download/tv-v1.1.06/video-player-androidtv-v1.1.06.apk",
+  "size": 4448269,
+  "md5": "0f4ee0642390bafa35c24d0725fcd9a5",
+  "notes": "1. 播放倍速可选：控制条和全屏条上都能点，0.5× / 0.75× / 1.0× / 1.25× / 1.5× / 2.0× / 3.0× 七档，选完记住，换集和下次打开都沿用；长按 3 倍速松手回到自己选的档\\n2. 播放缓冲可分档：设置里标准（4s 起播·30s·32MB）/ 加大（15s·60s·64MB，默认）/ 最大（30s·120s·128MB），缓冲池和单块粒度一起放大，弱网更抗卡\\n3. 下载完成后可直接播放：下载页「已完成」那行整行可点，按钮变「播放 / 删除」，点播放直接用本地文件播，不走网络\\n4. 删除下载记录前会问：只删记录（保留本地文件）或记录和本地文件一起删\\n5. 修横屏全屏下倍速等长列表弹窗超出屏幕、取消按钮被顶出可视区的问题"
 }

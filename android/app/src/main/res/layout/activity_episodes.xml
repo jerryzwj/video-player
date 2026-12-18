@@ -114,9 +114,18 @@
                         android:textSize="13sp" />
 
                     <TextView
+                        android:id="@+id/btnSpeed2"
+                        style="@style/TvCtlBtnOverlay"
+                        android:layout_marginStart="8dp"
+                        android:paddingStart="9dp"
+                        android:paddingEnd="9dp"
+                        android:text="1.0×"
+                        android:textSize="13sp" />
+
+                    <TextView
                         android:id="@+id/btnFull"
                         style="@style/TvCtlBtnOverlay"
-                        android:layout_marginStart="10dp"
+                        android:layout_marginStart="8dp"
                         android:text="全屏" />
                 </LinearLayout>
             </FrameLayout>
@@ -370,6 +379,12 @@
                 android:maxLines="1"
                 android:textColor="@color/tv_on_overlay_sub"
                 android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/fullBtnSpeed"
+                style="@style/TvCtlBtnOverlay"
+                android:layout_marginStart="10dp"
+                android:text="1.0×" />
 
             <TextView
                 android:id="@+id/fullBtnExit"

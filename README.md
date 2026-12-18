@@ -1,5 +1,7 @@
 # 简·视频播放器（video-player）
 
+> 三端（安卓 / Windows / Web）的功能与界面对比见 **[CLIENTS.md](CLIENTS.md)**；三端源码分别在 `android/`、`desktop/`、`web/`。
+
 「简·视频播放器」安卓工程源码与应用内更新分发仓库。App 启动后读根目录 `version.json`，发现有更高的 `versionCode` 就在应用内下载并拉起系统安装器，不跳浏览器。
 
 - 仓库：https://github.com/jerryzwj/video-player （public）

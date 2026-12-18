@@ -22,9 +22,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
-import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.DefaultTimeBar
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.TimeBar
@@ -86,6 +84,7 @@ class EpisodesActivity : ThemedActivity() {
     private lateinit var layCtl2: LinearLayout
     private lateinit var btnPlay2: TextView
     private lateinit var btnFull: TextView
+    private lateinit var btnSpeed2: TextView
     private lateinit var timeBar2: DefaultTimeBar
     private lateinit var tvTime2: TextView
 
@@ -96,6 +95,7 @@ class EpisodesActivity : ThemedActivity() {
     private lateinit var fullTvError: TextView
     private lateinit var fullLayCtl: LinearLayout
     private lateinit var fullBtnPlay: TextView
+    private lateinit var fullBtnSpeed: TextView
     private lateinit var fullTimeBar: DefaultTimeBar
     private lateinit var fullTvTime: TextView
     private lateinit var fullBtnExit: TextView
@@ -114,6 +114,12 @@ class EpisodesActivity : ThemedActivity() {
 
     /** 当前内嵌播放的集索引，-1 表示没在播 */
     private var curPlayIdx = -1
+
+    /** 本机偏好：倍速 / 缓冲档位 */
+    private lateinit var store: TvStore
+
+    /** 用户选的常速倍速，长按 3 倍速只是临时加速 */
+    private var userSpeed = 1f
     /** 整条线路是否已经自动起播过一次，避免缓存铺一遍、详情回来又起播一遍 */
     private var autoPlayed = false
     private var pendingSeek = 0L
@@ -205,6 +211,8 @@ class EpisodesActivity : ThemedActivity() {
         }
 
         shelf = Shelf(this)
+        store = TvStore(this)
+        userSpeed = store.playSpeed
         // 手机版布局才有这个按钮（TV 版用遥控器返回键）
         findViewById<android.widget.TextView?>(R.id.btnBack)?.setOnClickListener { finish() }
         btnFav = findViewById(R.id.btnFav)
@@ -232,6 +240,7 @@ class EpisodesActivity : ThemedActivity() {
         layCtl2 = findViewById(R.id.layCtl2)
         btnPlay2 = findViewById(R.id.btnPlay2)
         btnFull = findViewById(R.id.btnFull)
+        btnSpeed2 = findViewById(R.id.btnSpeed2)
         timeBar2 = findViewById(R.id.timeBar2)
         tvTime2 = findViewById(R.id.tvTime2)
 
@@ -255,6 +264,7 @@ class EpisodesActivity : ThemedActivity() {
             if (p.isPlaying) p.pause() else p.play()
         }
         btnFull.setOnClickListener { enterFullscreen() }
+        btnSpeed2.setOnClickListener { showSpeed() }
         findViewById<TextView>(R.id.btnShare).setOnClickListener { shareCurrent() }
 
         // —— 全屏覆盖层控件（与内嵌共用同一播放器、同一进度状态） ——
@@ -264,6 +274,7 @@ class EpisodesActivity : ThemedActivity() {
         fullTvError = findViewById(R.id.fullTvError)
         fullLayCtl = findViewById(R.id.fullLayCtl)
         fullBtnPlay = findViewById(R.id.fullBtnPlay)
+        fullBtnSpeed = findViewById(R.id.fullBtnSpeed)
         fullTimeBar = findViewById(R.id.fullTimeBar)
         fullTvTime = findViewById(R.id.fullTvTime)
         fullBtnExit = findViewById(R.id.fullBtnExit)
@@ -287,6 +298,7 @@ class EpisodesActivity : ThemedActivity() {
             if (p.isPlaying) p.pause() else p.play()
         }
         fullBtnExit.setOnClickListener { exitFullscreen() }
+        fullBtnSpeed.setOnClickListener { showSpeed() }
         fullHud = findViewById(R.id.fullHud)
         fullPlayerView.setOnTouchListener { _, ev -> onFullTouch(ev) }
 
@@ -372,7 +384,7 @@ class EpisodesActivity : ThemedActivity() {
                     if (!isFinishing && !isDestroyed && !dragging && !boosting && p.isPlaying) {
                         boosting = true
                         p.setPlaybackSpeed(SPEED_BOOST)
-                        showFullHud("3 倍速播放中 · 松手恢复")
+                        showFullHud("3 倍速播放中 · 松手回到 " + Playback.speedLabel(userSpeed))
                     }
                 }
                 longPressRun = r
@@ -388,7 +400,7 @@ class EpisodesActivity : ThemedActivity() {
                     longPressRun = null
                     if (boosting) {
                         boosting = false
-                        p.setPlaybackSpeed(1f)
+                        p.setPlaybackSpeed(userSpeed)
                     }
                     dragging = true
                     val dur = if (p.duration > 0) p.duration else 0L
@@ -407,8 +419,8 @@ class EpisodesActivity : ThemedActivity() {
                 if (p != null) {
                     if (boosting) {
                         boosting = false
-                        p.setPlaybackSpeed(1f)
-                        showFullHud("已恢复 1 倍速")
+                        p.setPlaybackSpeed(userSpeed)
+                        showFullHud("已回到 " + Playback.speedLabel(userSpeed))
                     } else if (dragging) {
                         p.seekTo(seekPreview)
                         showFullHud("已跳到 " + fmt(seekPreview))
@@ -439,11 +451,8 @@ class EpisodesActivity : ThemedActivity() {
 
     private fun buildPlayer() {
         player?.release()
-        val client = Http.okHttp.newBuilder().addInterceptor(SpeedInterceptor()).build()
-        val ds = OkHttpDataSource.Factory(client).setUserAgent(Http.UA)
-        val p = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(ds))
-            .build()
+        // 统一走 Playback：缓冲档位与本地文件播放都在这层
+        val p = Playback.build(this, store.bufferMode)
         player = p
         playerView.player = p
         p.addListener(object : Player.Listener {
@@ -532,7 +541,37 @@ class EpisodesActivity : ThemedActivity() {
         val playText = if (p.isPlaying) "暂停" else "播放"
         btnPlay2.text = playText
         fullBtnPlay.text = playText
+        val speedText = Playback.speedLabel(userSpeed)
+        btnSpeed2.text = speedText
+        fullBtnSpeed.text = speedText
         syncKeepAwake()
+    }
+
+    /** 用户选的常速倍速落到播放器；长按 3 倍速时不覆盖 */
+    private fun applyUserSpeed() {
+        if (boosting) return
+        player?.setPlaybackSpeed(userSpeed)
+        if (::btnSpeed2.isInitialized) btnSpeed2.text = Playback.speedLabel(userSpeed)
+        if (::fullBtnSpeed.isInitialized) fullBtnSpeed.text = Playback.speedLabel(userSpeed)
+    }
+
+    /** 倍速选择：选完存本机，换集 / 下次打开都沿用 */
+    private fun showSpeed() {
+        val idx = Playback.SPEEDS.indexOfFirst { it == userSpeed }.coerceAtLeast(0)
+        Dialogs.list(
+            this,
+            "播放倍速（当前 " + Playback.speedLabel(userSpeed) + "）",
+            Playback.SPEEDS.map { Playback.speedLabel(it) },
+            idx,
+            "取消",
+            onPick = { i ->
+                userSpeed = Playback.SPEEDS[i]
+                store.playSpeed = userSpeed
+                boosting = false
+                applyUserSpeed()
+                tvTip.text = "倍速已切到 " + Playback.speedLabel(userSpeed)
+            }
+        )
     }
 
     /** 播放中（含缓冲）保持常亮，暂停 / 播完 / 退出就交回系统息屏 */
@@ -595,7 +634,7 @@ class EpisodesActivity : ThemedActivity() {
         super.onPause()
         saveProgress2()
         boosting = false
-        player?.setPlaybackSpeed(1f)
+        player?.setPlaybackSpeed(userSpeed)
         longPressRun?.let { ui.removeCallbacks(it) }
         ui.removeCallbacks(tick2)
     }
@@ -766,6 +805,8 @@ class EpisodesActivity : ThemedActivity() {
             0L
         }
         tvError2.visibility = View.GONE
+        boosting = false
+        applyUserSpeed()
         p.setMediaItem(MediaItem.fromUri(ep.url))
         p.prepare()
         p.playWhenReady = true
@@ -797,7 +838,7 @@ class EpisodesActivity : ThemedActivity() {
         longPressRun?.let { ui.removeCallbacks(it) }
         if (boosting) {
             boosting = false
-            p?.setPlaybackSpeed(1f)
+            p?.setPlaybackSpeed(userSpeed)
         }
         applyOrientation()
         applyImmersive()

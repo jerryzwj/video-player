@@ -19,9 +19,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
-import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.DefaultTimeBar
 import androidx.media3.ui.PlayerView
@@ -51,6 +49,13 @@ class PlayerActivity : ThemedActivity() {
     private lateinit var btnPlay: TextView
     private lateinit var btnNext: TextView
     private lateinit var btnList: TextView
+    private lateinit var btnSpeed: TextView
+
+    /** 本机偏好：倍速 / 缓冲档位 */
+    private lateinit var store: TvStore
+
+    /** 用户选的常速倍速（长按 3 倍速只是临时加速，松手回到这个值） */
+    private var userSpeed = 1f
 
     private var dramaTitle = ""
     private var api = ""
@@ -128,6 +133,10 @@ class PlayerActivity : ThemedActivity() {
         btnPlay = findViewById(R.id.btnPlay)
         btnNext = findViewById(R.id.btnNext)
         btnList = findViewById(R.id.btnList)
+        btnSpeed = findViewById(R.id.btnSpeed)
+
+        store = TvStore(this)
+        userSpeed = store.playSpeed
 
         // 电视没有重力感应：固定横屏，完整画面看全；手机模式等视频尺寸回来再定方向
         if (!UiMode.isPhoneNow(this)) {
@@ -200,6 +209,7 @@ class PlayerActivity : ThemedActivity() {
             scheduleHide()
         }
         btnList.setOnClickListener { showEpisodeList() }
+        btnSpeed.setOnClickListener { showSpeed() }
 
         // 点画面：呼出 / 收起控制条
         playerView.setOnClickListener { toggleCtl() }
@@ -270,13 +280,8 @@ class PlayerActivity : ThemedActivity() {
 
     private fun buildPlayer() {
         player?.release()
-        // 播放走同一套网络栈：DNS 设置对采集接口和视频直链一起生效。
-        // 额外挂一个测速拦截器，只统计播放器自己的流量。
-        val client = Http.okHttp.newBuilder().addInterceptor(SpeedInterceptor()).build()
-        val ds = OkHttpDataSource.Factory(client).setUserAgent(Http.UA)
-        val p = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(ds))
-            .build()
+        // 统一走 Playback：缓冲档位在这生效，本地文件（content://）也能直接播
+        val p = Playback.build(this, store.bufferMode)
         player = p
         playerView.player = p
         p.addListener(object : Player.Listener {
@@ -396,7 +401,7 @@ class PlayerActivity : ThemedActivity() {
                     if (!isFinishing && !isDestroyed && !dragging && !boosting && p.isPlaying) {
                         boosting = true
                         p.setPlaybackSpeed(SPEED_BOOST)
-                        showHud("3 倍速播放中 · 松手恢复")
+                        showHud("3 倍速播放中 · 松手回到 " + Playback.speedLabel(userSpeed))
                     }
                 }
                 longPressRun = r
@@ -413,7 +418,7 @@ class PlayerActivity : ThemedActivity() {
                     longPressRun = null
                     if (boosting) {
                         boosting = false
-                        p.setPlaybackSpeed(1f)
+                        p.setPlaybackSpeed(userSpeed)
                     }
                     dragging = true
                     val dur = if (p.duration > 0) p.duration else 0L
@@ -432,8 +437,8 @@ class PlayerActivity : ThemedActivity() {
                 if (p != null) {
                     if (boosting) {
                         boosting = false
-                        p.setPlaybackSpeed(1f)
-                        showHud("已恢复 1 倍速", autoHide = true)
+                        p.setPlaybackSpeed(userSpeed)
+                        showHud("已回到 " + Playback.speedLabel(userSpeed), autoHide = true)
                     } else if (dragging) {
                         p.seekTo(seekPreview)
                         showHud("已跳到 " + fmt(seekPreview), autoHide = true)
@@ -471,9 +476,9 @@ class PlayerActivity : ThemedActivity() {
         playRetries = 0
         NetSpeed.reset()
         setBuffering(true)
-        // 换集一律回到正常速度，别把加速状态带过去
+        // 换集一律回到用户选的常速（长按加速不跨集保留）
         boosting = false
-        player?.setPlaybackSpeed(1f)
+        applyUserSpeed()
         // 这一集上次看到哪儿就接着看，换集时也各有各的进度
         pendingSeek = try {
             shelf.progressOf(ids, e.first)
@@ -575,6 +580,34 @@ class PlayerActivity : ThemedActivity() {
             tvTime.text = "--:--/--:--"
         }
         btnPlay.text = if (p.isPlaying) "暂停" else "播放"
+        btnSpeed.text = Playback.speedLabel(userSpeed)
+    }
+
+    /** 用户选的常速倍速落到播放器上；正处在长按 3 倍速时不覆盖 */
+    private fun applyUserSpeed() {
+        if (boosting) return
+        player?.setPlaybackSpeed(userSpeed)
+        btnSpeed.text = Playback.speedLabel(userSpeed)
+    }
+
+    /** 倍速选择：0.5× ~ 3×，选完即时生效并记住，换集 / 下次打开都沿用 */
+    private fun showSpeed() {
+        val idx = Playback.SPEEDS.indexOfFirst { it == userSpeed }.coerceAtLeast(0)
+        Dialogs.list(
+            this,
+            "播放倍速（当前 " + Playback.speedLabel(userSpeed) + "）",
+            Playback.SPEEDS.map { Playback.speedLabel(it) },
+            idx,
+            "取消",
+            onPick = { i ->
+                userSpeed = Playback.SPEEDS[i]
+                store.playSpeed = userSpeed
+                boosting = false
+                applyUserSpeed()
+                flash("倍速 " + Playback.speedLabel(userSpeed))
+                scheduleHide()
+            }
+        )
     }
 
     private fun refreshSpeed() {
@@ -691,9 +724,9 @@ class PlayerActivity : ThemedActivity() {
         saveProgress()
         // 退到后台就不占着亮屏，交回系统
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        // 手势里的加速状态别留着，回来还是正常速度
+        // 手势里的加速状态别留着，回来还是用户选的常速
         boosting = false
-        player?.setPlaybackSpeed(1f)
+        player?.setPlaybackSpeed(userSpeed)
         ui.removeCallbacks(tick)
     }
 

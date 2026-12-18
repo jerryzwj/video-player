@@ -121,11 +121,13 @@ class EpisodeAdapter(
     override fun getItemCount(): Int = items.size
 }
 
-/** 下载队列的进度行：带 暂停 / 继续 / 取消 */
+/** 下载队列的进度行：未完成是 暂停 / 继续 / 取消，已完成是 播放 / 删除 */
 class DownAdapter(
     private val onPause: (TvDown.Task) -> Unit,
     private val onResume: (TvDown.Task) -> Unit,
-    private val onCancel: (TvDown.Task) -> Unit
+    private val onCancel: (TvDown.Task) -> Unit,
+    private val onPlay: (TvDown.Task) -> Unit,
+    private val onDelete: (TvDown.Task) -> Unit
 ) : RecyclerView.Adapter<DownAdapter.VH>() {
 
     private var items: List<TvDown.Task> = emptyList()
@@ -157,7 +159,8 @@ class DownAdapter(
             TvDown.QUEUED -> "排队中"
             TvDown.RUNNING -> t.detail
             TvDown.PAUSED -> t.detail.ifEmpty { "已暂停" }
-            TvDown.DONE -> "已完成"
+            // 已完成：提示这一行点下去就播本地文件
+            TvDown.DONE -> "已完成 · 点这行直接播"
             else -> t.detail
         }
         holder.status.setTextColor(
@@ -166,14 +169,26 @@ class DownAdapter(
             )
         )
 
-        val finished = t.state == TvDown.DONE
-        holder.action.visibility = if (finished) View.GONE else View.VISIBLE
-        holder.cancel.visibility = if (finished) View.GONE else View.VISIBLE
-        holder.action.text = if (t.state == TvDown.PAUSED || t.state == TvDown.FAILED) "继续" else "暂停"
-        holder.action.setOnClickListener {
-            if (t.state == TvDown.PAUSED || t.state == TvDown.FAILED) onResume(t) else onPause(t)
+        val done = t.state == TvDown.DONE
+        val retry = t.state == TvDown.PAUSED || t.state == TvDown.FAILED
+        holder.action.visibility = View.VISIBLE
+        holder.cancel.visibility = View.VISIBLE
+        if (done) {
+            // 已完成：整行能点着直接播本地文件，右边是播放和删除记录
+            holder.action.text = "播放"
+            holder.action.setOnClickListener { onPlay(t) }
+            holder.cancel.text = "删除"
+            holder.cancel.setOnClickListener { onDelete(t) }
+            holder.itemView.isClickable = true
+            holder.itemView.setOnClickListener { onPlay(t) }
+        } else {
+            holder.action.text = if (retry) "继续" else "暂停"
+            holder.action.setOnClickListener { if (retry) onResume(t) else onPause(t) }
+            holder.cancel.text = "取消"
+            holder.cancel.setOnClickListener { onCancel(t) }
+            holder.itemView.isClickable = false
+            holder.itemView.setOnClickListener(null)
         }
-        holder.cancel.setOnClickListener { onCancel(t) }
     }
 
     override fun getItemCount(): Int = items.size

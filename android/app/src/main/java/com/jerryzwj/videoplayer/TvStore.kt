@@ -71,6 +71,21 @@ class TvStore(ctx: Context) {
             sp.edit().putString("theme_mode", v).apply()
         }
 
+    /** 播放倍速：0.5 ~ 3.0，按档位存，换集 / 重开 App 都沿用 */
+    var playSpeed: Float
+        get() = Playback.normalizeSpeed(sp.getFloat("play_speed", 1f))
+        set(v) {
+            sp.edit().putFloat("play_speed", Playback.normalizeSpeed(v)).apply()
+        }
+
+    /** 播放缓冲档位：normal / large / max，见 Playback */
+    var bufferMode: String
+        get() = sp.getString("buffer_mode", Playback.BUFFER_DEFAULT) ?: Playback.BUFFER_DEFAULT
+        set(v) {
+            sp.edit().putString("buffer_mode", if (v in Playback.BUFFER_MODES) v else Playback.BUFFER_DEFAULT)
+                .apply()
+        }
+
     /** 下载兜底：分片域名解析不到时，用其它几档 DNS 再试一次（不改手动选的 DNS） */
     var fallbackDns: Boolean
         get() = sp.getBoolean("dns_fallback", false)

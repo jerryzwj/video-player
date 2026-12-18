@@ -184,6 +184,29 @@ object TvDown {
         }
     }
 
+    /**
+     * 删除一条记录：只删记录，或连落盘的视频一起删。
+     *
+     * 已完成 / 失败的任务走这里；正在跑的先按取消处理，避免线程还在写文件。
+     */
+    fun remove(ctx: Context, t: Task, deleteFile: Boolean) {
+        ensure(ctx)
+        t.stop = true
+        t.runId++
+        tasks.remove(t)
+        save(ctx, true)
+        if (!deleteFile) return
+        val f = t.fileName
+        if (f.isNotEmpty()) {
+            Thread {
+                try {
+                    SafDir.delete(ctx, f)
+                } catch (e: Exception) {
+                }
+            }.start()
+        }
+    }
+
     private fun run(ctx: Context, t: Task) {
         val my = ++t.runId
         t.alive = true
