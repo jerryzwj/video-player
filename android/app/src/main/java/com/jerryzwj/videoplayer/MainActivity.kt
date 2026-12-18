@@ -354,10 +354,23 @@ class MainActivity : ThemedActivity() {
         reloadLeft = 4
         page = res.page
         pageCount = res.pageCount
-        if (pg == 1) items.clear()
-        items.addAll(res.items)
-        ensureDramaAdapter()
-        dramaAdapter?.notifyDataSetChanged()
+        if (pg == 1) {
+            items.clear()
+            items.addAll(res.items)
+            ensureDramaAdapter()
+            dramaAdapter?.notifyDataSetChanged()
+        } else {
+            // 翻页只在末尾追加。不能 notifyDataSetChanged：它会让 RecyclerView 把所有卡片
+            // 重新 bind、子 view 重建，遥控器停在的那张卡焦点就没了，得从头再按下来才能接着翻。
+            val start = items.size
+            if (res.items.isNotEmpty()) {
+                items.addAll(res.items)
+                ensureDramaAdapter()
+                dramaAdapter?.notifyItemRangeInserted(start, res.items.size)
+            } else {
+                ensureDramaAdapter()
+            }
+        }
         // 只缓「全部」的第一页：分类页和搜索结果不带缓存，免得下次进错内容
         if (pg == 1 && curTid.isEmpty() && keyword.isEmpty()) {
             store.saveHomeCache(curApi, Api.dumpList(res))

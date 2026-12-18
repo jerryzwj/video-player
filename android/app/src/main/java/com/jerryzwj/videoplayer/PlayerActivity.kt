@@ -160,6 +160,10 @@ class PlayerActivity : ThemedActivity() {
         // 电视没有重力感应：固定横屏，完整画面看全；手机模式等视频尺寸回来再定方向
         if (!UiMode.isPhoneNow(this)) {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            // 触摸模式下 requestFocus 会被系统拒掉（外接鼠标 / 调试时点过屏就会进这个模式），
+            // 遥控器要焦点就等于白要，所以电视上这些按钮都允许触摸模式拿焦点
+            listOf(btnPlay, btnPrev, btnNext, btnList, btnSpeed, btnCast)
+                .forEach { it.isFocusableInTouchMode = true }
         }
 
         // 用自己的控制条，关掉 media3 那套
@@ -171,6 +175,7 @@ class PlayerActivity : ThemedActivity() {
 
         // 进度条自己可以拿焦点：遥控器停在它上面时左右键就前后跳 10 秒
         timeBar.setKeyTimeIncrement(10_000L)
+        if (!UiMode.isPhoneNow(this)) bindTvSeek(timeBar)
         timeBar.addListener(object : TimeBar.OnScrubListener {
             override fun onScrubStart(timeBar: TimeBar, position: Long) {
                 scrubbing = true
@@ -759,6 +764,8 @@ class PlayerActivity : ThemedActivity() {
 
     private fun scheduleHide() {
         ui.removeCallbacks(hideCtl)
+        // TV：控制条常驻。遥控器焦点在里面，自动收起会把焦点一起带走，之后整屏按不动
+        if (!UiMode.isPhoneNow(this)) return
         ui.postDelayed(hideCtl, 6000)
     }
 
@@ -785,6 +792,22 @@ class PlayerActivity : ThemedActivity() {
     /** 遥控器按键：控制条藏着时，先按一次把它唤出来；菜单键切完整 / 铺满 */
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (keyCode == KeyEvent.KEYCODE_BACK) return super.onKeyDown(keyCode, event)
+        // 遥控器上的播放 / 快进 / 快退硬键：不管焦点在哪都直接作用于播放器
+        when (keyCode) {
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK -> {
+                if (cast.isActive) cast.toggle() else player?.let { if (it.isPlaying) it.pause() else it.play() }
+                refreshCtl()
+                return true
+            }
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+                seekBy(30_000L)
+                return true
+            }
+            KeyEvent.KEYCODE_MEDIA_REWIND -> {
+                seekBy(-30_000L)
+                return true
+            }
+        }
         if (layCtl.visibility != View.VISIBLE) {
             showCtl()
             return true
@@ -802,6 +825,35 @@ class PlayerActivity : ThemedActivity() {
         }
         scheduleHide()
         return super.onKeyDown(keyCode, event)
+    }
+
+    /**
+     * 电视上进度条要能被遥控器选中：左右键 10 秒一档（按住连发 30 秒），OK 播放 / 暂停。
+     * 进度条本身是普通 View，不接这一层电视上就调不了进度。
+     */
+    private fun bindTvSeek(bar: DefaultTimeBar) {
+        bar.isFocusable = true
+        bar.setBackgroundResource(R.drawable.bg_timebar_focus)
+        bar.setOnKeyListener { _, code, ev ->
+            if (ev.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+            val step = if (ev.repeatCount > 2) 30_000L else 10_000L
+            when (code) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    seekBy(-step)
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    seekBy(step)
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                    if (cast.isActive) cast.toggle() else player?.let { if (it.isPlaying) it.pause() else it.play() }
+                    refreshCtl()
+                    true
+                }
+                else -> false
+            }
+        }
     }
 
     private fun fmt(ms: Long): String {

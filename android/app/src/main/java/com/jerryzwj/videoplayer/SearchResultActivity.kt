@@ -137,10 +137,14 @@ class SearchResultActivity : ThemedActivity() {
         // 本地按关键词校一遍：滤掉服务端宽松 / 忽略关键词带回的无关条目；跨页按 id 去重
         val exist = items.mapTo(HashSet()) { it.id }
         val fresh = res.items.filter { Api.matchesKeyword(it.name, keyword) && !exist.contains(it.id) }
+        val start = items.size
         items.addAll(fresh)
         if (fresh.isNotEmpty()) consecutiveEmpty = 0 else consecutiveEmpty++
         total = items.size
-        adapter?.notifyDataSetChanged()
+        // 翻页只追加，不整表刷新：整表刷新会重建卡片，遥控器停在的那张焦点就丢了
+        val ad = adapter
+        if (ad != null && start > 0 && fresh.isNotEmpty()) ad.notifyItemRangeInserted(start, fresh.size)
+        else ad?.notifyDataSetChanged()
         tvCount.text = if (items.isEmpty()) "" else "共 " + total + " 部"
 
         // 第一页就识别关键词被源站忽略：回了一堆条目却没有一条命中，直接提示不支持搜索，不再往后翻

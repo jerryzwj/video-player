@@ -116,6 +116,7 @@ class EpisodesActivity : ThemedActivity() {
     private var seekPreview = 0L
     private var longPressRun: Runnable? = null
     private var hudRun: Runnable? = null
+    private var tipRun: Runnable? = null
 
     /** 当前内嵌播放的集索引，-1 表示没在播 */
     private var curPlayIdx = -1
@@ -349,6 +350,25 @@ class EpisodesActivity : ThemedActivity() {
         fullHud = findViewById(R.id.fullHud)
         fullPlayerView.setOnTouchListener { _, ev -> onFullTouch(ev) }
 
+        // 全屏层的焦点圈：控制条按钮 ↔ 右上角投屏，别让方向键把焦点带到被盖住的那一层去
+        fullBtnPlay.nextFocusUpId = R.id.fullBtnCast
+        fullBtnSpeed.nextFocusUpId = R.id.fullBtnCast
+        fullBtnExit.nextFocusUpId = R.id.fullBtnCast
+        fullBtnCast.nextFocusDownId = R.id.fullBtnPlay
+
+        // 电视上进度条要能被遥控器选中（左右键微调进度），同时内嵌控制条也要常驻
+        if (tvUi()) {
+            // 触摸模式下 requestFocus 会被系统拒掉（电视盒子接了鼠标 / 调试时点过屏就会进这个模式），
+            // 全屏后要焦点就等于白要，遥控器一点反应都没有，所以这里的按钮都允许触摸模式拿焦点
+            listOf(
+                btnCast, btnPlay2, btnSpeed2, btnFull, btnFav, btnQueue,
+                fullBtnPlay, fullBtnSpeed, fullBtnExit, fullBtnCast
+            ).forEach { it.isFocusableInTouchMode = true }
+            bindTvSeek(timeBar2)
+            bindTvSeek(fullTimeBar)
+            showInlineCtl()
+        }
+
         // 播放器按 16:9 折算高度，避免竖屏被压扁
         findViewById<View>(R.id.playerBox).post {
             val box = findViewById<View>(R.id.playerBox)
@@ -388,7 +408,8 @@ class EpisodesActivity : ThemedActivity() {
     private fun showInlineCtl(autoHide: Boolean = true) {
         layCtl2.visibility = View.VISIBLE
         inlineHide?.let { ui.removeCallbacks(it) }
-        if (autoHide && player?.isPlaying == true) {
+        // TV：控制条常驻。遥控器焦点就在这几个按钮上，一自动收起焦点跟着 gone，之后整屏按不动
+        if (autoHide && !tvUi() && player?.isPlaying == true) {
             inlineHide = Runnable { if (!isFinishing) layCtl2.visibility = View.GONE }
             ui.postDelayed(inlineHide!!, 3500L)
         }
@@ -404,10 +425,93 @@ class EpisodesActivity : ThemedActivity() {
     private fun showFullCtl(autoHide: Boolean = true) {
         fullLayCtl.visibility = View.VISIBLE
         fullHide?.let { ui.removeCallbacks(it) }
-        if (autoHide && player?.isPlaying == true) {
+        if (autoHide && !tvUi() && player?.isPlaying == true) {
             fullHide = Runnable { if (!isFinishing) fullLayCtl.visibility = View.GONE }
             ui.postDelayed(fullHide!!, 3500L)
         }
+    }
+
+    /** 当前是不是电视 / 投影那套界面（遥控器、不能触屏） */
+    private fun tvUi(): Boolean = !UiMode.isPhoneNow(this)
+
+    /**
+     * 遥控器操作播放：左右键 10 秒一档快退快进（按住连发变 30 秒一档）、OK 暂停 / 播放。
+     *
+     * 进度条本身是个普通 View，默认不可聚焦也没处理方向键，不接这一层的话电视上根本没法调进度。
+     */
+    private fun bindTvSeek(bar: DefaultTimeBar) {
+        bar.isFocusable = true
+        bar.isFocusableInTouchMode = true
+        bar.setBackgroundResource(R.drawable.bg_timebar_focus)
+        bar.setOnKeyListener { _, code, ev ->
+            if (ev.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+            val step = if (ev.repeatCount > 2) 30_000L else 10_000L
+            when (code) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    seekBy(-step)
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    seekBy(step)
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                    togglePlay()
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    /** 快退快进；投屏中发的是电视那边的 seek */
+    private fun seekBy(delta: Long) {
+        val word = if (delta > 0) "快进 → " else "快退 → "
+        if (cast.isActive) {
+            val upTo = if (cast.durationMs > 0) cast.durationMs else Long.MAX_VALUE
+            val to = (cast.positionMs + delta).coerceIn(0L, upTo)
+            cast.seek(to)
+            hud(word + fmt(to))
+            return
+        }
+        val p = player ?: return
+        val dur = p.duration
+        val upTo = if (dur > 0) dur else Long.MAX_VALUE
+        val to = (p.currentPosition + delta).coerceIn(0L, upTo)
+        p.seekTo(to)
+        refreshCtl2()
+        hud(word + fmt(to))
+    }
+
+    /** 播放 / 暂停；投屏中发给电视。返回操作后是否在播 */
+    private fun togglePlay() {
+        if (cast.isActive) {
+            cast.toggle()
+            return
+        }
+        val p = player ?: return
+        if (p.isPlaying) p.pause() else p.play()
+        refreshCtl2()
+    }
+
+    /** 快进快退的提示：全屏走浮层，内嵌落在剧名下面那一行，1.8 秒后回到原提示 */
+    private fun hud(msg: String) {
+        if (isFullscreen) {
+            showFullHud(msg)
+            return
+        }
+        tvTip.text = msg
+        tipRun?.let { ui.removeCallbacks(it) }
+        val r = Runnable {
+            if (isFinishing || isDestroyed) return@Runnable
+            tvTip.text = if (cast.isActive) {
+                "已投到「" + cast.devName + "」"
+            } else {
+                "共 " + curEps.size + " 集 · 点一集选择播放或下载"
+            }
+        }
+        tipRun = r
+        ui.postDelayed(r, 1800L)
     }
 
     private fun toggleFullCtl() {
@@ -761,6 +865,46 @@ class EpisodesActivity : ThemedActivity() {
             exitFullscreen()
             return true
         }
+        // 遥控器上的播放 / 快进 / 快退硬键：不管焦点在哪都直接作用于播放器
+        when (keyCode) {
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK -> {
+                togglePlay()
+                return true
+            }
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+                seekBy(30_000L)
+                return true
+            }
+            KeyEvent.KEYCODE_MEDIA_REWIND -> {
+                seekBy(-30_000L)
+                return true
+            }
+        }
+        // 全屏时控制条已经收起来了（自动隐藏 / 被收起）：遥控器按方向键或 OK 先把它叫回来，
+        // 否则焦点所在控件是 GONE，方向键无处可去，看起来就是「遥控器完全失灵」
+        if (isFullscreen && fullLayCtl.visibility != View.VISIBLE) {
+            when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                    showFullCtl(autoHide = false)
+                    fullBtnPlay.requestFocus()
+                    return true
+                }
+            }
+        }
+        // 内嵌控制条同理想法：TV 上常驻，万一被收起，按方向键也先唤回来
+        if (!isFullscreen && tvUi() && layCtl2.visibility != View.VISIBLE) {
+            when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                    showInlineCtl(autoHide = false)
+                    btnPlay2.requestFocus()
+                    return true
+                }
+            }
+        }
         return super.onKeyDown(keyCode, event)
     }
 
@@ -964,8 +1108,18 @@ class EpisodesActivity : ThemedActivity() {
         fullOverlay.visibility = View.VISIBLE
         isFullscreen = true
         applyImmersive(force = true)
+        // TV：控制条必须常驻。焦点就在控制条里，一自动隐藏焦点就没了，遥控器之后完全按不动
+        val tv = tvUi()
         showFullCtl()
-        if (!UiMode.isPhoneNow(this)) fullBtnPlay.requestFocus()
+        // 覆盖层刚从 GONE 变 VISIBLE，这一帧还没测量布局，立刻 requestFocus 会失败（焦点留在被盖住的内嵌框上），
+        // 所以要等这一帧画完再要焦点
+        fullOverlay.post {
+            if (!isFullscreen || isFinishing || isDestroyed) return@post
+            if (tv) {
+                fullLayCtl.visibility = View.VISIBLE
+                fullBtnPlay.requestFocus()
+            }
+        }
         refreshCtl2()
     }
 
@@ -985,6 +1139,8 @@ class EpisodesActivity : ThemedActivity() {
         applyOrientation()
         applyImmersive()
         showInlineCtl()
+        // TV：焦点还给「全屏」按钮，不然遥控器停在已经 GONE 的覆盖层上
+        if (!UiMode.isPhoneNow(this)) btnFull.post { btnFull.requestFocus() }
     }
 
     /** 分享当前集：系统转发标题 + 直链 */
